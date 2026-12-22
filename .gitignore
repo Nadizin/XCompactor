@@ -29,6 +29,9 @@ desktop.ini
 !.vscode/extensions.json
 .idea/
 
+# Local UI audit history
+.unslop-anything/
+
 # Temporary files
 tmp/
 *.tmp

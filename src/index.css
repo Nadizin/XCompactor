@@ -3,13 +3,69 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+
+  /* Light palette (neutral studio) */
+  --bg: #f4f6f8;
+  --surface: #ffffff;
+  --surface-raised: #eef1f5;
+  --surface-hover: #e6eaef;
+  --border: #d5dbe3;
+  --border-subtle: #e4e8ee;
+  --fg: #111827;
+  --fg-muted: #4b5563;
+  --fg-subtle: #64748b;
+
+  /* Single brand accent (cyan from assets/icon.svg) */
+  --accent: #0891b2;
+  --accent-hover: #0e7490;
+  --accent-fg: #ffffff;
+  --accent-soft: rgba(8, 145, 178, 0.12);
+  --accent-border: rgba(8, 145, 178, 0.42);
+
+  /* Semantic states */
+  --saved: #047857;
+  --saved-bar: #10b981;
+  --saved-soft: rgba(16, 185, 129, 0.14);
+  --warn: #b45309;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #b91c1c;
+  --danger-hover: #991b1b;
+  --danger-soft: rgba(239, 68, 68, 0.12);
 }
 
-html.light {
-  color-scheme: light;
+html.dark {
+  color-scheme: dark;
+
+  /* Dark palette (graphite workbench, no purple cast) */
+  --bg: #0c0f14;
+  --surface: #12161f;
+  --surface-raised: #181e29;
+  --surface-hover: #1f2735;
+  --border: #2a3342;
+  --border-subtle: #1e2531;
+  --fg: #eef2f6;
+  --fg-muted: #a3b0c2;
+  --fg-subtle: #8090a6;
+
+  /* Single brand accent (cyan from assets/icon.svg) */
+  --accent: #22d3ee;
+  --accent-hover: #67e8f9;
+  --accent-fg: #071319;
+  --accent-soft: rgba(34, 211, 238, 0.13);
+  --accent-border: rgba(34, 211, 238, 0.45);
+
+  /* Semantic states */
+  --saved: #34d399;
+  --saved-bar: #10b981;
+  --saved-soft: rgba(16, 185, 129, 0.14);
+  --warn: #fbbf24;
+  --warn-soft: rgba(245, 158, 11, 0.14);
+  --danger: #f87171;
+  --danger-hover: #ef4444;
+  --danger-soft: rgba(239, 68, 68, 0.14);
 }
 
 html,
@@ -22,17 +78,34 @@ body,
 
 body {
   font-family:
-    Inter,
+    system-ui,
     -apple-system,
-    BlinkMacSystemFont,
     "Segoe UI",
     Roboto,
     sans-serif;
+  background-color: var(--bg);
+  color: var(--fg);
   overscroll-behavior-y: none;
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Subtle custom scrollbars */
+.font-mono {
+  font-family:
+    ui-monospace,
+    "Cascadia Code",
+    "SFMono-Regular",
+    Menlo,
+    Consolas,
+    monospace;
+}
+
+/* Accessible visible keyboard focus across all controls */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Subtle scrollbars matched to theme */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -43,12 +116,12 @@ body {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(148, 163, 184, 0.25);
+  background: var(--border);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(148, 163, 184, 0.45);
+  background: var(--fg-subtle);
 }
 
 .no-scrollbar::-webkit-scrollbar {
@@ -60,7 +133,18 @@ body {
   scrollbar-width: none;
 }
 
-/* Range slider styling */
 input[type="range"] {
-  accent-color: #06b6d4;
+  accent-color: var(--accent);
+}
+
+/* Honor reduced motion globally */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

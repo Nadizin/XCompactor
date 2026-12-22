@@ -100,7 +100,10 @@ export function defaultConfig(): CompressionConfig {
   };
 }
 
-export function presetToConfig(preset: CompressionPreset, current: CompressionConfig): CompressionConfig {
+export function presetToConfig(
+  preset: CompressionPreset,
+  current: CompressionConfig,
+): CompressionConfig {
   const base = defaultConfig();
   base.output_dir = current.output_dir;
   base.output_suffix = current.output_suffix;
@@ -110,34 +113,139 @@ export function presetToConfig(preset: CompressionPreset, current: CompressionCo
   base.preset = preset;
 
   if (preset === "lossless") {
-    base.video = { ...base.video, container: "mkv", codec: "h264", hw_accel: "cpu", rate_mode: "lossless", crf: 0, speed_preset: "slow", pixel_format: "original", audio_codec: "copy", strip_metadata: false };
-    base.image = { ...base.image, format: "same", lossless: true, quality: 100, oxipng_level: 4, chroma_subsampling: "444", strip_metadata: false };
+    base.video = {
+      ...base.video,
+      container: "mkv",
+      codec: "h264",
+      hw_accel: "cpu",
+      rate_mode: "lossless",
+      crf: 0,
+      speed_preset: "slow",
+      pixel_format: "original",
+      audio_codec: "copy",
+      strip_metadata: false,
+    };
+    base.image = {
+      ...base.image,
+      format: "same",
+      lossless: true,
+      quality: 100,
+      oxipng_level: 4,
+      chroma_subsampling: "444",
+      strip_metadata: false,
+    };
     base.audio = { ...base.audio, format: "flac", flac_level: 8, strip_metadata: false };
-    base.pdf = { ...base.pdf, mode: "lossless", image_quality: 100, max_image_dimension: 3000, strip_metadata: false };
+    base.pdf = {
+      ...base.pdf,
+      mode: "lossless",
+      image_quality: 100,
+      max_image_dimension: 3000,
+      strip_metadata: false,
+    };
     base.document = { ...base.document, recompress_office_media: false, zip_level: 9 };
     base.archive = { ...base.archive, format: "zst", level: 15 };
   } else if (preset === "visually_lossless") {
-    base.video = { ...base.video, container: "mp4", codec: "h265", crf: 20, speed_preset: "slow", pixel_format: "yuv420p10le", audio_bitrate_kbps: 192, strip_metadata: false };
-    base.image = { ...base.image, format: "webp", quality: 92, oxipng_level: 4, chroma_subsampling: "444", strip_metadata: false };
+    base.video = {
+      ...base.video,
+      container: "mp4",
+      codec: "h265",
+      crf: 20,
+      speed_preset: "slow",
+      pixel_format: "yuv420p10le",
+      audio_bitrate_kbps: 192,
+      strip_metadata: false,
+    };
+    base.image = {
+      ...base.image,
+      format: "webp",
+      quality: 92,
+      oxipng_level: 4,
+      chroma_subsampling: "444",
+      strip_metadata: false,
+    };
     base.audio = { ...base.audio, format: "opus", bitrate_kbps: 192, strip_metadata: false };
-    base.pdf = { ...base.pdf, mode: "balanced", image_quality: 88, max_image_dimension: 2400, strip_metadata: false };
+    base.pdf = {
+      ...base.pdf,
+      mode: "balanced",
+      image_quality: 88,
+      max_image_dimension: 2400,
+      strip_metadata: false,
+    };
     base.archive = { ...base.archive, format: "zst", level: 12 };
   } else if (preset === "high_compression") {
-    base.video = { ...base.video, container: "mp4", codec: "h265", crf: 30, speed_preset: "slow", resolution: "1080p", audio_codec: "opus", audio_bitrate_kbps: 96 };
-    base.image = { ...base.image, format: "avif", quality: 62, oxipng_level: 5, resize_mode: "max_dimensions", max_width: 1920, max_height: 1920 };
+    base.video = {
+      ...base.video,
+      container: "mp4",
+      codec: "h265",
+      crf: 30,
+      speed_preset: "slow",
+      resolution: "1080p",
+      audio_codec: "opus",
+      audio_bitrate_kbps: 96,
+    };
+    base.image = {
+      ...base.image,
+      format: "avif",
+      quality: 62,
+      oxipng_level: 5,
+      resize_mode: "max_dimensions",
+      max_width: 1920,
+      max_height: 1920,
+    };
     base.audio = { ...base.audio, format: "opus", bitrate_kbps: 80 };
     base.pdf = { ...base.pdf, mode: "high", image_quality: 52, max_image_dimension: 1200 };
     base.document = { ...base.document, image_quality: 58, max_image_dimension: 1280 };
     base.archive = { ...base.archive, format: "sevenz", level: 9 };
   } else if (preset === "extreme") {
-    base.video = { ...base.video, container: "mkv", codec: "av1", crf: 38, speed_preset: "medium", resolution: "720p", fps: "30", audio_codec: "opus", audio_bitrate_kbps: 48 };
-    base.image = { ...base.image, format: "avif", quality: 38, oxipng_level: 6, zopfli: true, avif_speed: 4, resize_mode: "max_dimensions", max_width: 1280, max_height: 1280 };
-    base.audio = { ...base.audio, format: "opus", bitrate_kbps: 32, channels: "mono", sample_rate: "24000" };
-    base.pdf = { ...base.pdf, mode: "extreme", image_quality: 30, max_image_dimension: 850, grayscale: true };
+    base.video = {
+      ...base.video,
+      container: "mkv",
+      codec: "av1",
+      crf: 38,
+      speed_preset: "medium",
+      resolution: "720p",
+      fps: "30",
+      audio_codec: "opus",
+      audio_bitrate_kbps: 48,
+    };
+    base.image = {
+      ...base.image,
+      format: "avif",
+      quality: 38,
+      oxipng_level: 6,
+      zopfli: true,
+      avif_speed: 4,
+      resize_mode: "max_dimensions",
+      max_width: 1280,
+      max_height: 1280,
+    };
+    base.audio = {
+      ...base.audio,
+      format: "opus",
+      bitrate_kbps: 32,
+      channels: "mono",
+      sample_rate: "24000",
+    };
+    base.pdf = {
+      ...base.pdf,
+      mode: "extreme",
+      image_quality: 30,
+      max_image_dimension: 850,
+      grayscale: true,
+    };
     base.document = { ...base.document, image_quality: 35, max_image_dimension: 960 };
     base.archive = { ...base.archive, format: "sevenz", level: 9 };
   } else if (preset === "target_size") {
-    base.video = { ...base.video, container: "mp4", codec: "h264", rate_mode: "target_size_mb", target_size_mb: 10, resolution: "720p", audio_bitrate_kbps: 96, two_pass: true };
+    base.video = {
+      ...base.video,
+      container: "mp4",
+      codec: "h264",
+      rate_mode: "target_size_mb",
+      target_size_mb: 10,
+      resolution: "720p",
+      audio_bitrate_kbps: 96,
+      two_pass: true,
+    };
     base.keep_smaller_only = false;
   } else if (preset === "custom") {
     return { ...current, preset: "custom" };
@@ -148,28 +256,31 @@ export function presetToConfig(preset: CompressionPreset, current: CompressionCo
 export const COPY = {
   pt: {
     appName: "XCompactor",
-    subtitle: "Compactador universal rápido para vídeo, imagem, áudio, PDF e arquivos",
+    subtitle: "Compactador local para vídeo, imagem, áudio, PDF e arquivos",
     addFiles: "Adicionar arquivos",
     addFolder: "Pasta",
-    dropTitle: "Solte seus arquivos aqui",
+    dropTitle: "Solte arquivos aqui",
     dropHint: "Vídeos, imagens, áudios, PDFs, Office, SVG, JSON ou qualquer arquivo em lote",
-    compressAll: "Compactar tudo",
+    compressAll: "Compactar",
     compressCount: (n: number) => `Compactar (${n})`,
     cancelAll: "Cancelar lote",
     clearDone: "Limpar concluídos",
     clearAll: "Limpar fila",
     searchPlaceholder: "Filtrar arquivos...",
+    searchLabel: "Filtrar arquivos na fila",
     emptyQueue: "Nenhum arquivo na fila",
     emptyQueueSub: "Selecione vários arquivos ou arraste para cá para começar.",
-    presetsLabel: "Modo de compressão",
+    noFilterMatches: "Nenhum arquivo corresponde ao filtro atual.",
+    clearFilters: "Limpar filtros",
+    presetsLabel: "Modo",
     presets: {
-      lossless: { name: "Sem perda", desc: "Zero perda de qualidade" },
-      visually_lossless: { name: "Visual intacto", desc: "Quase idêntico ao original" },
-      balanced: { name: "Equilibrado", desc: "Boa redução e nitidez" },
-      high_compression: { name: "Alta", desc: "Arquivos bem menores" },
+      lossless: { name: "Sem perda", desc: "Zero perda" },
+      visually_lossless: { name: "Visual intacto", desc: "Alta fidelidade" },
+      balanced: { name: "Equilibrado", desc: "Uso geral" },
+      high_compression: { name: "Alta", desc: "Bem menor" },
       extreme: { name: "Agressivo", desc: "Redução máxima" },
-      target_size: { name: "Tamanho alvo", desc: "Limite exato em MB" },
-      custom: { name: "Manual", desc: "Ajuste fino por parâmetro" },
+      target_size: { name: "Tamanho alvo", desc: "Limite em MB" },
+      custom: { name: "Manual", desc: "Por parâmetro" },
     },
     tabs: {
       queue: "Fila",
@@ -193,54 +304,79 @@ export const COPY = {
     chooseFolder: "Escolher",
     keepSmaller: "Manter original se não diminuir",
     overwrite: "Sobrescrever arquivo existente",
-    forceArchiveAll: "Empacotar tudo como arquivo (.zst/.7z/.zip)",
-    extractMode: "Modo extração (descompactar)",
+    forceArchiveAll: "Empacotar tudo (.zst/.7z/.zip)",
+    extractMode: "Extrair arquivos (descompactar)",
     saved: "Economia",
     totalBefore: "Original",
+    totalBeforeDone: "Concluídos (orig.)",
     totalAfter: "Compactado",
-    ready: "Pronto",
+    ready: "Na fila",
     running: "Processando",
     done: "Concluído",
     skipped: "Original mantido",
     cancelled: "Cancelado",
     error: "Erro",
+    retry: "Tentar de novo",
     openFolder: "Abrir pasta",
     download: "Baixar",
     itemOverride: "Ajuste individual",
     resetOverride: "Usar padrão global",
     applyClose: "Aplicar",
+    close: "Fechar",
     historyEmpty: "Nenhuma compressão concluída nesta sessão",
-    ffmpegFound: "FFmpeg detectado",
-    ffmpegMissing: "FFmpeg não encontrado (vídeo/áudio requerem FFmpeg)",
-    browserModeBadge: "Modo Web (preview + imagens reais)",
+    ffmpegFound: "FFmpeg disponível",
+    ffmpegMissing: "FFmpeg não encontrado (vídeo e áudio exigem FFmpeg)",
+    ffmpegPathLabel: "Caminho personalizado do FFmpeg",
+    browserModeBadge: "Modo Web (imagens reais)",
+    samplePreviewBadge: "Dados de exemplo",
     workersLabel: "Threads simultâneas",
     autoLabel: "Auto",
     suffixLabel: "Sufixo de saída",
+    undo: "Desfazer",
+    queueCleared: (n: number) => `${n} arquivo${n === 1 ? "" : "s"} removido${n === 1 ? "" : "s"} da fila`,
+    removeItem: "Remover da fila",
+    cancelItem: "Cancelar item",
+    maxWidth: "Largura máx. (px)",
+    maxHeight: "Altura máx. (px)",
+    bundleName: "Nome do pacote",
+    toggleLanguage: "Alternar idioma",
+    toggleTheme: "Alternar tema",
+    bytesKept: "restante",
+    bytesSaved: "reduzido",
+    ofOriginal: (pct: number) => `${pct}% do original`,
+    activeSummary: "Resumo atual",
+    crfScaleHint: "0 sem perda / 51 menor arquivo",
+    engineWeb: "Canvas Web",
+    engineRust: "Motor Rust",
+    engineFfmpeg: "FFmpeg",
   },
   en: {
     appName: "XCompactor",
-    subtitle: "Fast universal compressor for video, image, audio, PDF and archives",
+    subtitle: "Local compressor for video, image, audio, PDF and archives",
     addFiles: "Add files",
     addFolder: "Folder",
-    dropTitle: "Drop your files here",
+    dropTitle: "Drop files here",
     dropHint: "Videos, images, audio, PDFs, Office, SVG, JSON or any batch of files",
-    compressAll: "Compress all",
+    compressAll: "Compress",
     compressCount: (n: number) => `Compress (${n})`,
     cancelAll: "Cancel batch",
     clearDone: "Clear done",
     clearAll: "Clear queue",
     searchPlaceholder: "Filter files...",
+    searchLabel: "Filter files in queue",
     emptyQueue: "Queue is empty",
     emptyQueueSub: "Select multiple files or drag them here to start.",
-    presetsLabel: "Compression mode",
+    noFilterMatches: "No files match the current filter.",
+    clearFilters: "Clear filters",
+    presetsLabel: "Mode",
     presets: {
-      lossless: { name: "Lossless", desc: "Zero quality loss" },
-      visually_lossless: { name: "Near-lossless", desc: "Almost identical" },
-      balanced: { name: "Balanced", desc: "Good savings & clarity" },
-      high_compression: { name: "High", desc: "Much smaller files" },
-      extreme: { name: "Aggressive", desc: "Maximum reduction" },
-      target_size: { name: "Target size", desc: "Exact MB limit" },
-      custom: { name: "Custom", desc: "Fine manual tuning" },
+      lossless: { name: "Lossless", desc: "Zero loss" },
+      visually_lossless: { name: "Near-lossless", desc: "High fidelity" },
+      balanced: { name: "Balanced", desc: "General use" },
+      high_compression: { name: "High", desc: "Much smaller" },
+      extreme: { name: "Aggressive", desc: "Max reduction" },
+      target_size: { name: "Target size", desc: "MB cap" },
+      custom: { name: "Custom", desc: "Per parameter" },
     },
     tabs: {
       queue: "Queue",
@@ -264,29 +400,51 @@ export const COPY = {
     chooseFolder: "Browse",
     keepSmaller: "Keep original if not smaller",
     overwrite: "Overwrite existing file",
-    forceArchiveAll: "Pack everything into archive (.zst/.7z/.zip)",
-    extractMode: "Extract mode (decompress)",
+    forceArchiveAll: "Pack all into archive (.zst/.7z/.zip)",
+    extractMode: "Extract archives (decompress)",
     saved: "Saved",
     totalBefore: "Original",
+    totalBeforeDone: "Completed (orig.)",
     totalAfter: "Compressed",
-    ready: "Ready",
+    ready: "Queued",
     running: "Processing",
     done: "Done",
     skipped: "Kept original",
     cancelled: "Cancelled",
     error: "Error",
+    retry: "Retry",
     openFolder: "Open folder",
     download: "Download",
     itemOverride: "Per-file override",
     resetOverride: "Use global config",
     applyClose: "Apply",
+    close: "Close",
     historyEmpty: "No completed jobs in this session",
-    ffmpegFound: "FFmpeg detected",
-    ffmpegMissing: "FFmpeg not found (video/audio need FFmpeg)",
-    browserModeBadge: "Web Mode (preview + real images)",
+    ffmpegFound: "FFmpeg available",
+    ffmpegMissing: "FFmpeg not found (video and audio need FFmpeg)",
+    ffmpegPathLabel: "Custom FFmpeg path",
+    browserModeBadge: "Web Mode (real images)",
+    samplePreviewBadge: "Sample data",
     workersLabel: "Parallel workers",
     autoLabel: "Auto",
     suffixLabel: "Output suffix",
+    undo: "Undo",
+    queueCleared: (n: number) => `Removed ${n} file${n === 1 ? "" : "s"} from queue`,
+    removeItem: "Remove from queue",
+    cancelItem: "Cancel item",
+    maxWidth: "Max width (px)",
+    maxHeight: "Max height (px)",
+    bundleName: "Bundle name",
+    toggleLanguage: "Switch language",
+    toggleTheme: "Switch theme",
+    bytesKept: "kept",
+    bytesSaved: "saved",
+    ofOriginal: (pct: number) => `${pct}% of original`,
+    activeSummary: "Active config",
+    crfScaleHint: "0 lossless / 51 smallest",
+    engineWeb: "Web Canvas",
+    engineRust: "Rust Core",
+    engineFfmpeg: "FFmpeg",
   },
 };
 
@@ -351,7 +509,7 @@ export function getDemoQueueItems(): import("./types").QueueItem[] {
       probe: { duration_secs: 540, audio_codec: "pcm_s16le" },
       status: "running",
       progress: 64,
-      stage: "Audio (opus)",
+      stage: "opus",
       speed: "14.2x",
       eta_secs: 13,
     },

@@ -1,10 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   CheckCircle2,
   Clock,
   FolderOpen,
   Globe,
-  HardDrive,
   History,
   Layers,
   Moon,
@@ -16,6 +16,7 @@ import {
   Square,
   Sun,
   Trash2,
+  Undo2,
   Upload,
   X,
 } from "lucide-react";
@@ -66,14 +67,16 @@ const PRESET_LIST: CompressionPreset[] = [
 type MobileTab = "queue" | "modes" | "history" | "settings";
 
 export function App() {
+  const isDemo = useMemo(() => {
+    const params = new URLSearchParams(window.location.search);
+    return params.get("demo") === "1";
+  }, []);
+
   const [lang, setLang] = useState<Lang>("pt");
   const [theme, setTheme] = useState<Theme>("dark");
   const [config, setConfig] = useState<CompressionConfig>(() => defaultConfig());
   const [activeCategory, setActiveCategory] = useState<FileCategory>("video");
-  const [queue, setQueue] = useState<QueueItem[]>(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.get("demo") === "1" ? getDemoQueueItems() : [];
-  });
+  const [queue, setQueue] = useState<QueueItem[]>(() => (isDemo ? getDemoQueueItems() : []));
   const [history, setHistory] = useState<QueueItem[]>([]);
   const [filterCat, setFilterCat] = useState<FileCategory | "all">("all");
   const [search, setSearch] = useState("");
@@ -85,23 +88,50 @@ export function App() {
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [caps, setCaps] = useState<SystemCapabilities | null>(null);
   const [ffmpegInput, setFfmpegInput] = useState("");
+  const [undoSnapshot, setUndoSnapshot] = useState<QueueItem[] | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
+  const uid = useId();
 
   const t = COPY[lang];
   const runningInTauri = isTauri();
 
-  // Sync theme class
+  // Sync theme class and browser theme-color
   useEffect(() => {
     const html = document.documentElement;
+    const meta = document.querySelector('meta[name="theme-color"]');
     if (theme === "dark") {
       html.classList.add("dark");
       html.classList.remove("light");
+      meta?.setAttribute("content", "#0C0F14");
     } else {
       html.classList.remove("dark");
       html.classList.add("light");
+      meta?.setAttribute("content", "#F4F6F8");
     }
   }, [theme]);
 
-  // Load capabilities and listeners
+  // Escape closes dialogs
+  useEffect(() => {
+    if (!overrideItem && !showSettingsModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setOverrideItem(null);
+        setOverrideDraft(null);
+        setShowSettingsModal(false);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [overrideItem, showSettingsModal]);
+
+  // Clear undo timer on unmount
+  useEffect(() => {
+    return () => {
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    };
+  }, []);
+
+  // Load capabilities and native listeners
   useEffect(() => {
     getSystemCapabilities().then((c) => {
       setCaps(c);
@@ -211,8 +241,7 @@ export function App() {
     setConfig((prev) => presetToConfig(preset, prev));
   };
 
-  const handleStartBatch = async () => {
-    const targets = queue.filter((i) => i.status === "queued" || i.status === "error" || i.status === "cancelled");
+  const runCompression = async (targets: QueueItem[]) => {
     if (targets.length === 0) return;
 
     setIsProcessing(true);
@@ -265,6 +294,40 @@ export function App() {
     }
   };
 
+  const handleStartBatch = async () => {
+    const targets = queue.filter(
+      (i) => i.status === "queued" || i.status === "error" || i.status === "cancelled",
+    );
+    await runCompression(targets);
+  };
+
+  const handleRetryItem = async (id: string) => {
+    const target = queue.find((i) => i.id === id);
+    if (!target || isProcessing) return;
+    await runCompression([target]);
+  };
+
+  const handleClearQueueWithUndo = () => {
+    if (queue.length === 0) return;
+    if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+    setUndoSnapshot(queue);
+    setQueue([]);
+    undoTimerRef.current = window.setTimeout(() => {
+      setUndoSnapshot(null);
+      undoTimerRef.current = null;
+    }, 6000);
+  };
+
+  const handleUndoClear = () => {
+    if (!undoSnapshot) return;
+    if (undoTimerRef.current) {
+      window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = null;
+    }
+    setQueue(undoSnapshot);
+    setUndoSnapshot(null);
+  };
+
   const handleCancelAll = async () => {
     await cancelAllJobs();
     setIsProcessing(false);
@@ -310,19 +373,20 @@ export function App() {
     setCaps(next);
   };
 
-  // Filtered queue
   const filteredQueue = useMemo(() => {
     return queue.filter((i) => {
       if (filterCat !== "all" && i.category !== filterCat) return false;
-      if (search.trim() && !i.name.toLowerCase().includes(search.trim().toLowerCase())) return false;
+      if (search.trim() && !i.name.toLowerCase().includes(search.trim().toLowerCase())) {
+        return false;
+      }
       return true;
     });
   }, [queue, filterCat, search]);
 
-  // Stats
   const stats = useMemo(() => {
-    const queuedCount = queue.filter((i) => i.status === "queued" || i.status === "error" || i.status === "cancelled").length;
-    const runningCount = queue.filter((i) => i.status === "running").length;
+    const queuedCount = queue.filter(
+      (i) => i.status === "queued" || i.status === "error" || i.status === "cancelled",
+    ).length;
     const doneItems = queue.filter((i) => i.status === "done");
     const totalOrig = doneItems.reduce((a, b) => a + b.size_bytes, 0);
     const totalComp = doneItems.reduce((a, b) => a + (b.compressed_size ?? b.size_bytes), 0);
@@ -331,9 +395,20 @@ export function App() {
     const totalQueueSize = queue.reduce((a, b) => a + b.size_bytes, 0);
     const avgProgress =
       queue.length > 0
-        ? Math.round(queue.reduce((a, b) => a + (b.status === "done" ? 100 : b.progress), 0) / queue.length)
+        ? Math.round(
+            queue.reduce((a, b) => a + (b.status === "done" ? 100 : b.progress), 0) / queue.length,
+          )
         : 0;
-    return { queuedCount, runningCount, doneCount: doneItems.length, totalOrig, totalComp, saved, savedPct, totalQueueSize, avgProgress };
+    return {
+      queuedCount,
+      doneCount: doneItems.length,
+      totalOrig,
+      totalComp,
+      saved,
+      savedPct,
+      totalQueueSize,
+      avgProgress,
+    };
   }, [queue]);
 
   // Browser drag fallback
@@ -367,21 +442,24 @@ export function App() {
     }
   };
 
+  const fieldCls =
+    "w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-base md:text-sm text-[var(--fg)] transition-colors hover:border-[var(--fg-subtle)]";
+
   const renderSettingsContent = () => (
     <div className="space-y-4">
       <div>
-        <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+        <div className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]">
           {t.outputFolder}
-        </label>
+        </div>
         <div className="flex gap-2">
-          <div className="flex-1 truncate rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 px-3 py-2 text-xs text-slate-700 dark:text-slate-300">
+          <div className="flex-1 truncate rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg-muted)]">
             {config.output_dir || t.sameAsInput}
           </div>
           {runningInTauri && (
             <button
               type="button"
               onClick={handleChooseOutputDir}
-              className="rounded-lg bg-slate-200 dark:bg-slate-800 px-3 py-2 text-xs font-medium hover:bg-slate-300 dark:hover:bg-slate-700 transition"
+              className="rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-3 py-2 text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-hover)]"
             >
               {t.chooseFolder}
             </button>
@@ -391,25 +469,35 @@ export function App() {
 
       <div className="grid grid-cols-2 gap-3">
         <div>
-          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+          <label
+            htmlFor={`${uid}-suffix`}
+            className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]"
+          >
             {t.suffixLabel}
           </label>
           <input
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm outline-none focus:border-cyan-500"
+            id={`${uid}-suffix`}
+            className={`${fieldCls} font-mono`}
             value={config.output_suffix}
             onChange={(e) => setConfig((c) => ({ ...c, output_suffix: e.target.value }))}
           />
         </div>
         <div>
-          <label className="block text-xs font-medium text-slate-600 dark:text-slate-400 mb-1.5">
+          <label
+            htmlFor={`${uid}-workers`}
+            className="mb-1.5 block text-xs font-medium text-[var(--fg-muted)]"
+          >
             {t.workersLabel}
           </label>
           <select
-            className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm outline-none focus:border-cyan-500"
+            id={`${uid}-workers`}
+            className={fieldCls}
             value={config.concurrency}
             onChange={(e) => setConfig((c) => ({ ...c, concurrency: Number(e.target.value) }))}
           >
-            <option value={0}>{t.autoLabel} ({caps?.cpu_count ?? 4} cores)</option>
+            <option value={0}>
+              {t.autoLabel} ({caps?.cpu_count ?? 4} cores)
+            </option>
             <option value={1}>1</option>
             <option value={2}>2</option>
             <option value={4}>4</option>
@@ -419,71 +507,90 @@ export function App() {
         </div>
       </div>
 
-      <label className="flex items-center justify-between text-sm py-1.5 cursor-pointer">
-        <span>{t.keepSmaller}</span>
-        <input
-          type="checkbox"
-          checked={config.keep_smaller_only}
-          onChange={(e) => setConfig((c) => ({ ...c, keep_smaller_only: e.target.checked }))}
-          className="h-4 w-4 accent-cyan-500"
-        />
-      </label>
+      <div className="divide-y divide-[var(--border-subtle)]">
+        <label className="flex cursor-pointer items-center justify-between py-2 text-sm text-[var(--fg)]">
+          <span>{t.keepSmaller}</span>
+          <input
+            type="checkbox"
+            checked={config.keep_smaller_only}
+            onChange={(e) => setConfig((c) => ({ ...c, keep_smaller_only: e.target.checked }))}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+        </label>
 
-      <label className="flex items-center justify-between text-sm py-1.5 cursor-pointer">
-        <span>{t.overwrite}</span>
-        <input
-          type="checkbox"
-          checked={config.overwrite}
-          onChange={(e) => setConfig((c) => ({ ...c, overwrite: e.target.checked }))}
-          className="h-4 w-4 accent-cyan-500"
-        />
-      </label>
+        <label className="flex cursor-pointer items-center justify-between py-2 text-sm text-[var(--fg)]">
+          <span>{t.overwrite}</span>
+          <input
+            type="checkbox"
+            checked={config.overwrite}
+            onChange={(e) => setConfig((c) => ({ ...c, overwrite: e.target.checked }))}
+            className="h-4 w-4 accent-[var(--accent)]"
+          />
+        </label>
+      </div>
 
       {runningInTauri && (
-        <div className="rounded-xl border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+        <div className="space-y-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-3">
           <div className="flex items-center gap-2 text-xs font-medium">
-            <span
-              className={`h-2 w-2 rounded-full ${caps?.ffmpeg_available ? "bg-emerald-500" : "bg-amber-500"}`}
-            />
-            {caps?.ffmpeg_available ? t.ffmpegFound : t.ffmpegMissing}
+            {caps?.ffmpeg_available ? (
+              <CheckCircle2 className="h-4 w-4 shrink-0 text-[var(--saved)]" />
+            ) : (
+              <AlertTriangle className="h-4 w-4 shrink-0 text-[var(--warn)]" />
+            )}
+            <span className="text-[var(--fg)]">
+              {caps?.ffmpeg_available ? t.ffmpegFound : t.ffmpegMissing}
+            </span>
           </div>
           {caps?.available_hw_accels && caps.available_hw_accels.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {caps.available_hw_accels.map((hw) => (
                 <span
                   key={hw}
-                  className="rounded bg-slate-100 dark:bg-slate-800 px-2 py-0.5 text-[11px] font-mono uppercase text-slate-600 dark:text-slate-300"
+                  className="rounded border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 font-mono text-[11px] uppercase text-[var(--fg-muted)]"
                 >
                   {hw}
                 </span>
               ))}
             </div>
           )}
-          <div className="flex gap-2 pt-1">
-            <input
-              className="flex-1 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-2.5 py-1.5 text-xs outline-none focus:border-cyan-500"
-              placeholder="C:\ffmpeg\bin\ffmpeg.exe"
-              value={ffmpegInput}
-              onChange={(e) => setFfmpegInput(e.target.value)}
-            />
-            <button
-              type="button"
-              onClick={handleSaveFfmpeg}
-              className="rounded-lg bg-cyan-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-cyan-500"
+          <div className="pt-1">
+            <label
+              htmlFor={`${uid}-ffmpeg`}
+              className="mb-1 block text-xs font-medium text-[var(--fg-muted)]"
             >
-              OK
-            </button>
+              {t.ffmpegPathLabel}
+            </label>
+            <div className="flex gap-2">
+              <input
+                id={`${uid}-ffmpeg`}
+                aria-label={t.ffmpegPathLabel}
+                className="flex-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1.5 font-mono text-base md:text-xs text-[var(--fg)]"
+                placeholder="C:\ffmpeg\bin\ffmpeg.exe"
+                value={ffmpegInput}
+                onChange={(e) => setFfmpegInput(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={handleSaveFfmpeg}
+                className="rounded-lg bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
+              >
+                OK
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      <div className="flex items-center justify-between pt-2 border-t border-slate-200 dark:border-slate-800">
-        <span className="text-xs text-slate-500">XCompactor v1.0.0 · @Nadizin</span>
+      <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
+        <span className="font-mono text-xs text-[var(--fg-subtle)]">
+          XCompactor v1.0.0 · @Nadizin
+        </span>
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => setLang(lang === "pt" ? "en" : "pt")}
-            className="flex items-center gap-1 rounded-lg border border-slate-300 dark:border-slate-700 px-2.5 py-1.5 text-xs font-medium"
+            aria-label={t.toggleLanguage}
+            className="flex min-h-[36px] items-center gap-1 rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-hover)]"
           >
             <Globe className="h-3.5 w-3.5" />
             {lang === "pt" ? "PT-BR" : "EN"}
@@ -491,7 +598,8 @@ export function App() {
           <button
             type="button"
             onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="rounded-lg border border-slate-300 dark:border-slate-700 p-1.5"
+            aria-label={t.toggleTheme}
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] text-[var(--fg)] transition-colors hover:bg-[var(--surface-hover)]"
           >
             {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
           </button>
@@ -500,80 +608,80 @@ export function App() {
     </div>
   );
 
+  const hasFilters = filterCat !== "all" || search.trim().length > 0;
+
   return (
     <div
-      className="flex h-full flex-col bg-slate-50 dark:bg-[#0B0E14] text-slate-900 dark:text-slate-100"
+      className="flex h-full flex-col bg-[var(--bg)] text-[var(--fg)]"
       onDragOver={onDragOver}
       onDragLeave={onDragLeave}
       onDrop={onDrop}
     >
-      {/* Top Header */}
+      {/* Top Header (opaque solid bar, minimal chrome) */}
       <header
-        className="flex shrink-0 items-center justify-between border-b border-slate-200 dark:border-slate-800/80 bg-white/90 dark:bg-[#0E131D]/90 backdrop-blur px-4 md:px-6 h-14"
+        className="shrink-0 border-b border-[var(--border)] bg-[var(--surface)]"
         style={{ paddingTop: "var(--safe-top)" }}
       >
-        <div className="flex items-center gap-2.5 min-w-0">
-          <img src="/icon.svg" alt="XCompactor" className="h-8 w-8 rounded-lg shrink-0" />
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <h1 className="text-sm md:text-base font-semibold tracking-tight truncate">
-                {t.appName}
-              </h1>
-              {!runningInTauri && (
-                <span className="hidden sm:inline-flex rounded-full bg-cyan-500/15 border border-cyan-500/30 px-2 py-0.5 text-[10px] font-medium text-cyan-600 dark:text-cyan-300">
+        <div className="mx-auto flex h-13 w-full max-w-[1680px] items-center justify-between px-4 md:px-6">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <img src="/icon.svg" alt="XCompactor" className="h-7 w-7 shrink-0 rounded-md" />
+            <h1 className="truncate text-sm font-semibold tracking-tight md:text-base">
+              {t.appName}
+            </h1>
+            {isDemo ? (
+              <span className="hidden rounded border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)] sm:inline-flex">
+                {t.samplePreviewBadge}
+              </span>
+            ) : (
+              !runningInTauri && (
+                <span className="hidden rounded border border-[var(--border)] bg-[var(--surface-raised)] px-2 py-0.5 text-[11px] font-medium text-[var(--fg-muted)] sm:inline-flex">
                   {t.browserModeBadge}
                 </span>
-              )}
-            </div>
+              )
+            )}
           </div>
-        </div>
 
-        <div className="flex items-center gap-1.5 md:gap-2">
-          {/* Desktop savings pill */}
-          {stats.saved > 0 && (
-            <div className="hidden lg:flex items-center gap-2 rounded-full bg-emerald-500/12 border border-emerald-500/25 px-3 py-1 text-xs font-medium text-emerald-600 dark:text-emerald-400">
-              <HardDrive className="h-3.5 w-3.5" />
-              <span>
-                -{formatBytes(stats.saved)} ({stats.savedPct}%)
-              </span>
-            </div>
-          )}
+          <div className="flex items-center gap-1 md:gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLang(lang === "pt" ? "en" : "pt")}
+              aria-label={t.toggleLanguage}
+              className="hidden min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] md:flex"
+            >
+              <Globe className="h-4 w-4" />
+              {lang.toUpperCase()}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setLang(lang === "pt" ? "en" : "pt")}
-            className="hidden md:flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title="Language"
-          >
-            <Globe className="h-4 w-4" />
-            {lang.toUpperCase()}
-          </button>
+            <button
+              type="button"
+              onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
+              aria-label={t.toggleTheme}
+              className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] md:h-9 md:w-9"
+            >
+              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
 
-          <button
-            type="button"
-            onClick={() => setTheme(theme === "dark" ? "light" : "dark")}
-            className="rounded-lg p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title="Theme"
-          >
-            {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowSettingsModal(true)}
-            className="hidden md:flex rounded-lg p-2 text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-            title={t.tabs.settings}
-          >
-            <Settings className="h-4 w-4" />
-          </button>
+            <button
+              type="button"
+              onClick={() => setShowSettingsModal(true)}
+              aria-label={t.tabs.settings}
+              className="hidden h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] md:flex"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Preset strip (Desktop & Mobile Modes/Queue) */}
-      <div className={`shrink-0 border-b border-slate-200 dark:border-slate-800/70 bg-white dark:bg-[#0D121B] px-4 md:px-6 py-2.5 ${mobileTab === "history" || mobileTab === "settings" ? "hidden md:block" : ""}`}>
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar">
-          <span className="hidden lg:inline text-xs font-medium text-slate-500 mr-1 shrink-0">
-            {t.presetsLabel}:
+      {/* Preset strip with right-edge scroll fade mask on narrow viewports */}
+      <div
+        className={`relative shrink-0 border-b border-[var(--border)] bg-[var(--surface)] ${
+          mobileTab === "history" || mobileTab === "settings" ? "hidden lg:block" : ""
+        }`}
+      >
+        <div className="mx-auto flex w-full max-w-[1680px] items-center gap-1.5 overflow-x-auto px-4 py-2 pr-10 no-scrollbar md:px-6 lg:pr-6">
+          <span className="mr-1.5 hidden shrink-0 text-xs font-medium text-[var(--fg-subtle)] lg:inline">
+            {t.presetsLabel}
           </span>
           {PRESET_LIST.map((preset) => {
             const active = config.preset === preset;
@@ -582,47 +690,52 @@ export function App() {
               <button
                 key={preset}
                 type="button"
+                aria-pressed={active}
                 onClick={() => handleSelectPreset(preset)}
-                className={`shrink-0 rounded-lg px-3 py-1.5 text-left transition border min-h-[38px] ${
+                className={`min-h-[40px] shrink-0 rounded-lg border px-3 py-1.5 text-left transition-colors ${
                   active
-                    ? "bg-gradient-to-r from-cyan-500/20 to-indigo-500/20 border-cyan-500/50 text-cyan-700 dark:text-cyan-200"
-                    : "bg-slate-100 dark:bg-slate-800/50 border-transparent text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800"
+                    ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                    : "border-transparent bg-transparent text-[var(--fg-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]"
                 }`}
               >
                 <div className="text-xs font-semibold leading-tight">{info.name}</div>
-                <div className="hidden xl:block text-[10px] opacity-75 leading-tight mt-0.5">
+                <div className="mt-0.5 hidden text-[11px] text-[var(--fg-subtle)] xl:block leading-tight">
                   {info.desc}
                 </div>
               </button>
             );
           })}
         </div>
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute right-0 top-0 bottom-0 w-10 bg-gradient-to-l from-[var(--surface)] to-transparent lg:hidden"
+        />
       </div>
 
-      {/* Main Content Area */}
-      <main className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left: Queue Column (Always on desktop, tab-controlled on mobile) */}
+      {/* Main Workspace */}
+      <main className="mx-auto flex min-h-0 w-full max-w-[1680px] flex-1 overflow-hidden">
+        {/* Left: Queue Workbench */}
         <section
           className={`flex min-w-0 flex-1 flex-col overflow-hidden ${
-            mobileTab !== "queue" ? "hidden md:flex" : "flex"
+            mobileTab !== "queue" ? "hidden lg:flex" : "flex"
           }`}
         >
-          {/* Queue Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-2 px-4 md:px-6 pt-3.5 pb-2">
+          {/* Queue Toolbar (secondary actions stay quiet so Compress stays the single primary action) */}
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 pt-3 pb-2 md:px-6">
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleAddFiles}
-                className="flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-600 to-indigo-600 hover:from-cyan-500 hover:to-indigo-500 px-3.5 py-2 text-xs md:text-sm font-medium text-white shadow-sm transition min-h-[38px]"
+                className="flex min-h-[42px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3.5 py-2 text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-hover)] active:bg-[var(--surface-hover)] md:min-h-[38px] md:text-sm"
               >
-                <Plus className="h-4 w-4" />
+                <Plus className="h-4 w-4 text-[var(--accent)]" />
                 <span>{t.addFiles}</span>
               </button>
               {runningInTauri && (
                 <button
                   type="button"
                   onClick={handleAddFolder}
-                  className="hidden sm:flex items-center gap-1.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-xs md:text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition min-h-[38px]"
+                  className="hidden min-h-[38px] items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-medium text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] sm:flex md:text-sm"
                 >
                   <FolderOpen className="h-4 w-4" />
                   <span>{t.addFolder}</span>
@@ -630,14 +743,15 @@ export function App() {
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5">
               <div className="relative hidden sm:block">
-                <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-slate-400" />
+                <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--fg-subtle)]" />
                 <input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
+                  aria-label={t.searchLabel}
                   placeholder={t.searchPlaceholder}
-                  className="rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 pl-8 pr-3 py-1.5 text-xs outline-none focus:border-cyan-500 w-44"
+                  className="w-48 rounded-lg border border-[var(--border)] bg-[var(--surface)] py-1.5 pl-8 pr-3 text-base text-[var(--fg)] placeholder:text-[var(--fg-subtle)] md:text-xs"
                 />
               </div>
               {queue.length > 0 && (
@@ -648,8 +762,9 @@ export function App() {
                       prev.filter((i) => i.status === "running" || i.status === "queued"),
                     )
                   }
-                  className="rounded-lg p-2 text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-800 hover:text-slate-200"
+                  aria-label={t.clearDone}
                   title={t.clearDone}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--fg-muted)] transition-colors hover:bg-[var(--surface-hover)] hover:text-[var(--fg)] md:h-8 md:w-8"
                 >
                   <CheckCircle2 className="h-4 w-4" />
                 </button>
@@ -657,9 +772,10 @@ export function App() {
               {queue.length > 0 && !isProcessing && (
                 <button
                   type="button"
-                  onClick={() => setQueue([])}
-                  className="rounded-lg p-2 text-slate-400 hover:bg-rose-500/15 hover:text-rose-400"
+                  onClick={handleClearQueueWithUndo}
+                  aria-label={t.clearAll}
                   title={t.clearAll}
+                  className="flex h-10 w-10 items-center justify-center rounded-lg text-[var(--fg-muted)] transition-colors hover:bg-[var(--danger-soft)] hover:text-[var(--danger)] md:h-8 md:w-8"
                 >
                   <Trash2 className="h-4 w-4" />
                 </button>
@@ -667,126 +783,196 @@ export function App() {
             </div>
           </div>
 
-          {/* Category filter chips */}
+          {/* Category filter row with right-edge fade */}
           {queue.length > 0 && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar px-4 md:px-6 pb-2">
-              {(["all", "video", "image", "audio", "pdf", "document", "archive"] as const).map((cat) => {
-                const count =
-                  cat === "all" ? queue.length : queue.filter((i) => i.category === cat).length;
-                if (cat !== "all" && count === 0) return null;
-                const active = filterCat === cat;
-                return (
-                  <button
-                    key={cat}
-                    type="button"
-                    onClick={() => setFilterCat(cat)}
-                    className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-medium transition ${
-                      active
-                        ? "bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900"
-                        : "bg-slate-200/70 dark:bg-slate-800/70 text-slate-600 dark:text-slate-400 hover:bg-slate-300 dark:hover:bg-slate-700"
-                    }`}
-                  >
-                    {t.categories[cat]} ({count})
-                  </button>
-                );
-              })}
+            <div className="relative px-4 pb-2 md:px-6">
+              <div className="flex items-center gap-1 overflow-x-auto pr-8 no-scrollbar lg:pr-0">
+                {(["all", "video", "image", "audio", "pdf", "document", "archive"] as const).map(
+                  (cat) => {
+                    const count =
+                      cat === "all" ? queue.length : queue.filter((i) => i.category === cat).length;
+                    if (cat !== "all" && count === 0) return null;
+                    const active = filterCat === cat;
+                    return (
+                      <button
+                        key={cat}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setFilterCat(cat)}
+                        className={`min-h-[32px] shrink-0 rounded-md px-2.5 py-1 text-xs font-medium transition-colors ${
+                          active
+                            ? "bg-[var(--fg)] text-[var(--bg)]"
+                            : "text-[var(--fg-muted)] hover:bg-[var(--surface-hover)] hover:text-[var(--fg)]"
+                        }`}
+                      >
+                        {t.categories[cat]}{" "}
+                        <span className="font-mono tabular-nums opacity-75">({count})</span>
+                      </button>
+                    );
+                  },
+                )}
+              </div>
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute right-4 top-0 bottom-2 w-8 bg-gradient-to-l from-[var(--bg)] to-transparent lg:hidden md:right-6"
+              />
             </div>
           )}
 
           {/* Queue list or Dropzone */}
-          <div className="flex-1 overflow-y-auto px-4 md:px-6 pb-28 md:pb-6">
+          <div className="flex-1 overflow-y-auto px-4 pb-4 md:px-6 md:pb-6">
             {queue.length === 0 ? (
-              <div
+              <button
+                type="button"
                 onClick={handleAddFiles}
-                className={`mt-4 flex h-[62%] min-h-[280px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition ${
+                className={`mt-2 flex h-[64%] min-h-[280px] w-full flex-col items-center justify-center rounded-xl border border-dashed p-8 text-center transition-colors ${
                   isDragging
-                    ? "border-cyan-400 bg-cyan-500/10"
-                    : "border-slate-300 dark:border-slate-800 hover:border-cyan-500/50 hover:bg-slate-100/70 dark:hover:bg-slate-900/40"
+                    ? "border-[var(--accent)] bg-[var(--accent-soft)]"
+                    : "border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent-border)] hover:bg-[var(--surface-raised)]"
                 }`}
               >
-                <div className="mb-4 flex h-16 w-16 items-center justify-center rounded-2xl bg-gradient-to-br from-cyan-500/20 to-indigo-500/20 border border-cyan-500/30">
-                  <Upload className="h-7 w-7 text-cyan-500" />
+                <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface-raised)]">
+                  <Upload className="h-5 w-5 text-[var(--accent)]" />
                 </div>
-                <h2 className="text-base font-semibold">{t.dropTitle}</h2>
-                <p className="mt-1.5 max-w-sm text-xs md:text-sm text-slate-500 dark:text-slate-400">
+                <span className="text-sm font-semibold text-[var(--fg)]">{t.dropTitle}</span>
+                <span className="mt-1.5 max-w-sm text-xs text-[var(--fg-muted)]">
                   {t.dropHint}
-                </p>
-                <div className="mt-5 flex flex-wrap justify-center gap-1.5">
-                  {["MP4", "MKV", "MOV", "WebM", "PNG", "JPG", "WebP", "AVIF", "PDF", "DOCX", "ZST", "7Z", "ZIP"].map(
-                    (ext) => (
-                      <span
-                        key={ext}
-                        className="rounded-md bg-slate-200/80 dark:bg-slate-800/80 px-2 py-0.5 text-[10px] font-mono text-slate-600 dark:text-slate-400"
-                      >
-                        {ext}
-                      </span>
-                    ),
-                  )}
-                </div>
+                </span>
+                <span className="mt-4 font-mono text-[11px] text-[var(--fg-subtle)]">
+                  MP4 / MKV / WebM / PNG / JPG / WebP / AVIF / PDF / DOCX / ZST / 7Z / ZIP
+                </span>
+              </button>
+            ) : filteredQueue.length === 0 && hasFilters ? (
+              <div className="flex h-48 flex-col items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-center">
+                <p className="text-sm text-[var(--fg-muted)]">{t.noFilterMatches}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilterCat("all");
+                    setSearch("");
+                  }}
+                  className="mt-3 rounded-lg border border-[var(--border)] px-3 py-1.5 text-xs font-medium text-[var(--fg)] transition-colors hover:bg-[var(--surface-hover)]"
+                >
+                  {t.clearFilters}
+                </button>
               </div>
             ) : (
-              <div className="space-y-2.5 pt-1">
-                {filteredQueue.map((item) => (
-                  <QueueCard
-                    key={item.id}
-                    item={item}
-                    lang={lang}
-                    onRemove={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
-                    onOpenOverride={handleOpenOverride}
-                    onReveal={revealInFolder}
-                    onCancel={handleCancelItem}
-                  />
-                ))}
+              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)]">
+                {filteredQueue.map((item) => {
+                  const effectiveCfg = item.override_config ?? config;
+                  const targetHint = effectiveCfg.force_archive_all
+                    ? effectiveCfg.archive.format
+                    : item.category === "video"
+                      ? effectiveCfg.video.codec
+                      : item.category === "image"
+                        ? effectiveCfg.image.format
+                        : item.category === "audio"
+                          ? effectiveCfg.audio.format
+                          : item.category === "pdf"
+                            ? effectiveCfg.pdf.mode
+                            : item.category === "archive" || item.category === "other"
+                              ? effectiveCfg.archive.format
+                              : undefined;
+                  return (
+                    <QueueCard
+                      key={item.id}
+                      item={item}
+                      lang={lang}
+                      targetHint={targetHint}
+                      onRemove={(id) => setQueue((prev) => prev.filter((i) => i.id !== id))}
+                      onOpenOverride={handleOpenOverride}
+                      onReveal={revealInFolder}
+                      onCancel={handleCancelItem}
+                      onRetry={handleRetryItem}
+                    />
+                  );
+                })}
               </div>
             )}
           </div>
 
-          {/* Desktop bottom summary & action bar */}
-          <div className="hidden md:flex shrink-0 items-center justify-between gap-4 border-t border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0E131D] px-6 py-3.5">
-            <div className="flex items-center gap-5 text-xs">
-              <div>
-                <div className="text-slate-500">{t.totalBefore}</div>
-                <div className="font-semibold text-sm">
+          {/* Undo Snackbar (in-flow right above action bar when queue is cleared) */}
+          {undoSnapshot && (
+            <div
+              role="status"
+              aria-live="polite"
+              className="mx-4 mb-2 flex items-center justify-between gap-3 rounded-lg border border-[var(--border)] bg-[var(--surface-raised)] px-3.5 py-2.5 text-xs text-[var(--fg)] md:mx-6"
+            >
+              <span>{t.queueCleared(undoSnapshot.length)}</span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleUndoClear}
+                  className="flex min-h-[32px] items-center gap-1 rounded-md bg-[var(--accent)] px-2.5 py-1 font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
+                >
+                  <Undo2 className="h-3.5 w-3.5" />
+                  {t.undo}
+                </button>
+                <button
+                  type="button"
+                  aria-label={t.close}
+                  onClick={() => setUndoSnapshot(null)}
+                  className="flex h-8 w-8 items-center justify-center rounded-md text-[var(--fg-muted)] hover:bg-[var(--surface-hover)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Docked bottom action bar (shared desktop + mobile, never overlaps last row) */}
+          <div className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-[var(--border)] bg-[var(--surface)] px-4 py-3 md:px-6">
+            <div className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs md:gap-x-6">
+              <div className="min-w-0">
+                <div className="text-[11px] text-[var(--fg-subtle)]">
+                  {stats.doneCount > 0 && stats.doneCount < queue.length
+                    ? t.totalBeforeDone
+                    : t.totalBefore}
+                </div>
+                <div className="whitespace-nowrap font-mono text-sm font-semibold tabular-nums text-[var(--fg)]">
                   {formatBytes(stats.doneCount > 0 ? stats.totalOrig : stats.totalQueueSize)}
                 </div>
               </div>
               {stats.doneCount > 0 && (
                 <>
-                  <div>
-                    <div className="text-slate-500">{t.totalAfter}</div>
-                    <div className="font-semibold text-sm text-emerald-500">
+                  <div className="hidden sm:block">
+                    <div className="text-[11px] text-[var(--fg-subtle)]">{t.totalAfter}</div>
+                    <div className="font-mono text-sm font-semibold tabular-nums text-[var(--saved)]">
                       {formatBytes(stats.totalComp)}
                     </div>
                   </div>
                   <div>
-                    <div className="text-slate-500">{t.saved}</div>
-                    <div className="font-semibold text-sm text-emerald-500">
-                      -{stats.savedPct}% ({formatBytes(stats.saved)})
+                    <div className="text-[11px] text-[var(--fg-subtle)]">{t.saved}</div>
+                    <div className="font-mono text-sm font-semibold tabular-nums text-[var(--saved)]">
+                      -{stats.savedPct}%{" "}
+                      <span className="hidden text-xs font-normal text-[var(--fg-muted)] sm:inline">
+                        ({formatBytes(stats.saved)})
+                      </span>
                     </div>
                   </div>
                 </>
               )}
               {isProcessing && (
-                <div className="flex items-center gap-2 text-cyan-400">
-                  <div className="h-1.5 w-28 overflow-hidden rounded-full bg-slate-800">
+                <div className="hidden items-center gap-2 text-[var(--accent)] lg:flex">
+                  <div className="h-1.5 w-28 overflow-hidden rounded-full bg-[var(--surface-raised)]">
                     <div
-                      className="h-full bg-gradient-to-r from-cyan-500 to-indigo-500 transition-all"
-                      style={{ width: `${stats.avgProgress}%` }}
+                      className="h-full w-full origin-left bg-[var(--accent)] transition-transform duration-150"
+                      style={{ transform: `scaleX(${Math.max(0.02, stats.avgProgress / 100)})` }}
                     />
                   </div>
-                  <span className="font-mono">{stats.avgProgress}%</span>
+                  <span className="font-mono tabular-nums">{stats.avgProgress}%</span>
                 </div>
               )}
             </div>
 
-            <div className="flex items-center gap-2">
+            <div className="shrink-0">
               {isProcessing ? (
                 <button
                   type="button"
                   onClick={handleCancelAll}
-                  className="flex items-center gap-2 rounded-xl bg-rose-600 hover:bg-rose-500 px-5 py-2.5 text-sm font-semibold text-white transition"
+                  className="flex min-h-[44px] items-center gap-2 rounded-lg bg-[var(--danger)] px-5 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[var(--danger-hover)] md:min-h-[40px]"
                 >
-                  <Square className="h-4 w-4 fill-current" />
+                  <Square className="h-3.5 w-3.5 fill-current" />
                   {t.cancelAll}
                 </button>
               ) : (
@@ -794,9 +980,9 @@ export function App() {
                   type="button"
                   disabled={stats.queuedCount === 0}
                   onClick={handleStartBatch}
-                  className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 hover:from-cyan-400 hover:to-indigo-400 disabled:opacity-40 disabled:cursor-not-allowed px-6 py-2.5 text-sm font-semibold text-white shadow-lg shadow-cyan-500/20 transition"
+                  className="flex min-h-[44px] items-center gap-2 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)] disabled:cursor-not-allowed disabled:opacity-40 md:min-h-[40px] md:px-6"
                 >
-                  <Play className="h-4 w-4 fill-current" />
+                  <Play className="h-3.5 w-3.5 fill-current" />
                   {stats.queuedCount > 0 ? t.compressCount(stats.queuedCount) : t.compressAll}
                 </button>
               )}
@@ -804,15 +990,19 @@ export function App() {
           </div>
         </section>
 
-        {/* Right Inspector Sidebar (Desktop) */}
-        <aside className="hidden md:flex w-[340px] lg:w-[370px] shrink-0 flex-col border-l border-slate-200 dark:border-slate-800/80 bg-white dark:bg-[#0F141F]">
-          <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800/80 px-4 py-3">
-            <div className="flex items-center gap-2 text-sm font-semibold">
-              <Sliders className="h-4 w-4 text-cyan-500" />
+        {/* Right Inspector Sidebar (Desktop >= 1024px so 768px tablets stay roomy) */}
+        <aside className="hidden w-[360px] shrink-0 flex-col border-l border-[var(--border)] bg-[var(--surface)] lg:flex xl:w-[384px]">
+          <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
+            <div className="flex items-center gap-2 text-sm font-semibold text-[var(--fg)]">
+              <Sliders className="h-4 w-4 text-[var(--accent)]" />
               <span>{t.presets[config.preset].name}</span>
             </div>
-            <span className="text-[11px] text-slate-500">
-              {caps?.ffmpeg_available ? "FFmpeg OK" : runningInTauri ? "Core Rust" : "Web"}
+            <span className="font-mono text-[11px] text-[var(--fg-muted)]">
+              {caps?.ffmpeg_available
+                ? t.engineFfmpeg
+                : runningInTauri
+                  ? t.engineRust
+                  : t.engineWeb}
             </span>
           </div>
           <div className="flex-1 overflow-y-auto p-4">
@@ -827,10 +1017,10 @@ export function App() {
           </div>
         </aside>
 
-        {/* Mobile Tabs: Modes */}
+        {/* Mobile/Tablet Tabs: Modes */}
         {mobileTab === "modes" && (
-          <section className="flex-1 overflow-y-auto p-4 pb-28 md:hidden">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] p-4">
+          <section className="flex-1 overflow-y-auto p-4 lg:hidden">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
               <ConfigPanel
                 config={config}
                 onChange={setConfig}
@@ -844,16 +1034,16 @@ export function App() {
           </section>
         )}
 
-        {/* Mobile Tabs: History */}
+        {/* Mobile/Tablet Tabs: History */}
         {mobileTab === "history" && (
-          <section className="flex-1 overflow-y-auto p-4 pb-28 md:hidden">
+          <section className="flex-1 overflow-y-auto p-4 lg:hidden">
             {history.length === 0 ? (
-              <div className="flex h-64 flex-col items-center justify-center text-center text-slate-500">
-                <Clock className="h-8 w-8 mb-2 opacity-50" />
+              <div className="flex h-64 flex-col items-center justify-center text-center text-[var(--fg-muted)]">
+                <Clock className="mb-2 h-7 w-7 opacity-60" />
                 <p className="text-sm">{t.historyEmpty}</p>
               </div>
             ) : (
-              <div className="space-y-2.5">
+              <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)]">
                 {history.map((item) => (
                   <QueueCard
                     key={`${item.id}-${item.elapsed_ms}`}
@@ -863,6 +1053,7 @@ export function App() {
                     onOpenOverride={handleOpenOverride}
                     onReveal={revealInFolder}
                     onCancel={() => {}}
+                    onRetry={handleRetryItem}
                   />
                 ))}
               </div>
@@ -870,63 +1061,22 @@ export function App() {
           </section>
         )}
 
-        {/* Mobile Tabs: Settings */}
+        {/* Mobile/Tablet Tabs: Settings */}
         {mobileTab === "settings" && (
-          <section className="flex-1 overflow-y-auto p-4 pb-28 md:hidden">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] p-4">
+          <section className="flex-1 overflow-y-auto p-4 lg:hidden">
+            <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
               {renderSettingsContent()}
             </div>
           </section>
         )}
       </main>
 
-      {/* Mobile Floating Action Bar + Button */}
-      <div
-        className="fixed left-0 right-0 z-20 flex flex-col gap-2 px-4 md:hidden"
-        style={{ bottom: "calc(64px + var(--safe-bottom) + 10px)" }}
-      >
-        {(isProcessing || (mobileTab === "queue" && stats.queuedCount > 0)) && (
-          <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-200 dark:border-slate-700/80 bg-white/95 dark:bg-[#121826]/95 backdrop-blur px-4 py-2.5 shadow-xl">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold">
-                {isProcessing
-                  ? `${t.running} ${stats.avgProgress}%`
-                  : `${stats.queuedCount} ${lang === "pt" ? "na fila" : "queued"}`}
-              </div>
-              <div className="text-[11px] text-slate-500">
-                {stats.saved > 0
-                  ? `${t.saved}: -${formatBytes(stats.saved)} (${stats.savedPct}%)`
-                  : formatBytes(stats.totalQueueSize)}
-              </div>
-            </div>
-            {isProcessing ? (
-              <button
-                type="button"
-                onClick={handleCancelAll}
-                className="flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2.5 text-xs font-semibold text-white min-h-[42px]"
-              >
-                <Square className="h-3.5 w-3.5 fill-current" />
-                {lang === "pt" ? "Parar" : "Stop"}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={handleStartBatch}
-                className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-500 px-4 py-2.5 text-xs font-semibold text-white min-h-[42px]"
-              >
-                <Play className="h-3.5 w-3.5 fill-current" />
-                {lang === "pt" ? "Compactar" : "Compress"}
-              </button>
-            )}
-          </div>
-        )}
-      </div>
-
-      {/* Mobile Bottom Navigation */}
+      {/* Mobile/Tablet Bottom Navigation (in-flow footer so nothing overlaps scrolled content) */}
       <nav
-        className="fixed bottom-0 left-0 right-0 z-30 flex items-center justify-around border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0D121B]/95 backdrop-blur md:hidden"
+        aria-label={lang === "pt" ? "Navegação principal" : "Primary navigation"}
+        className="flex shrink-0 items-center justify-around border-t border-[var(--border)] bg-[var(--surface)] lg:hidden"
         style={{
-          height: "calc(64px + var(--safe-bottom))",
+          height: "calc(60px + var(--safe-bottom))",
           paddingBottom: "var(--safe-bottom)",
         }}
       >
@@ -943,9 +1093,10 @@ export function App() {
             <button
               key={tab.id}
               type="button"
+              aria-current={active ? "page" : undefined}
               onClick={() => setMobileTab(tab.id)}
-              className={`flex flex-col items-center justify-center gap-1 flex-1 h-full transition ${
-                active ? "text-cyan-500" : "text-slate-500 dark:text-slate-400"
+              className={`flex h-full min-w-[48px] flex-1 flex-col items-center justify-center gap-0.5 transition-colors ${
+                active ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
               }`}
             >
               {tab.icon}
@@ -955,22 +1106,40 @@ export function App() {
         })}
       </nav>
 
-      {/* Per-file Override Modal / Bottom Sheet */}
+      {/* Per-file Override Dialog / Bottom Sheet */}
       {overrideItem && overrideDraft && (
-        <div className="fixed inset-0 z-50 flex items-end md:items-center justify-center bg-black/60 backdrop-blur-sm">
-          <div className="w-full md:max-w-md max-h-[88vh] flex flex-col rounded-t-2xl md:rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-4 py-3">
+        <div className="fixed inset-0 z-50 flex items-end justify-center md:items-center md:p-4">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t.close}
+            onClick={() => {
+              setOverrideItem(null);
+              setOverrideDraft(null);
+            }}
+            className="fixed inset-0 bg-black/60"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.itemOverride}
+            className="relative z-10 flex max-h-[88vh] w-full flex-col rounded-t-2xl border border-[var(--border)] bg-[var(--surface)] shadow-xl md:max-w-md md:rounded-xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-4 py-3">
               <div className="min-w-0">
-                <div className="text-sm font-semibold">{t.itemOverride}</div>
-                <div className="truncate text-xs text-slate-500">{overrideItem.name}</div>
+                <div className="text-sm font-semibold text-[var(--fg)]">{t.itemOverride}</div>
+                <div className="truncate font-mono text-xs text-[var(--fg-muted)]">
+                  {overrideItem.name}
+                </div>
               </div>
               <button
                 type="button"
+                aria-label={t.close}
                 onClick={() => {
                   setOverrideItem(null);
                   setOverrideDraft(null);
                 }}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-hover)]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -979,25 +1148,27 @@ export function App() {
               <ConfigPanel
                 config={overrideDraft}
                 onChange={setOverrideDraft}
-                activeCategory={overrideItem.category === "other" ? "archive" : overrideItem.category}
+                activeCategory={
+                  overrideItem.category === "other" ? "archive" : overrideItem.category
+                }
                 onCategoryChange={setActiveCategory}
                 lang={lang}
                 availableHwAccels={caps?.available_hw_accels}
                 compact
               />
             </div>
-            <div className="flex items-center justify-between gap-2 border-t border-slate-200 dark:border-slate-800 px-4 py-3">
+            <div className="flex items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-4 py-3">
               <button
                 type="button"
                 onClick={handleResetOverride}
-                className="text-xs font-medium text-slate-500 hover:text-slate-300"
+                className="min-h-[40px] rounded-lg px-2 text-xs font-medium text-[var(--fg-muted)] transition-colors hover:text-[var(--fg)]"
               >
                 {t.resetOverride}
               </button>
               <button
                 type="button"
                 onClick={handleApplyOverride}
-                className="rounded-lg bg-cyan-600 hover:bg-cyan-500 px-5 py-2 text-xs font-semibold text-white"
+                className="min-h-[40px] rounded-lg bg-[var(--accent)] px-5 py-2 text-xs font-semibold text-[var(--accent-fg)] transition-colors hover:bg-[var(--accent-hover)]"
               >
                 {t.applyClose}
               </button>
@@ -1006,16 +1177,29 @@ export function App() {
         </div>
       )}
 
-      {/* Desktop Settings Modal */}
+      {/* Desktop Settings Dialog */}
       {showSettingsModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-[#111622] shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 px-5 py-3.5">
-              <h2 className="text-sm font-semibold">{t.tabs.settings}</h2>
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-label={t.close}
+            onClick={() => setShowSettingsModal(false)}
+            className="fixed inset-0 bg-black/60"
+          />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={t.tabs.settings}
+            className="relative z-10 w-full max-w-md rounded-xl border border-[var(--border)] bg-[var(--surface)] shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-[var(--border-subtle)] px-5 py-3.5">
+              <h2 className="text-sm font-semibold text-[var(--fg)]">{t.tabs.settings}</h2>
               <button
                 type="button"
+                aria-label={t.close}
                 onClick={() => setShowSettingsModal(false)}
-                className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800"
+                className="flex h-9 w-9 items-center justify-center rounded-lg text-[var(--fg-muted)] hover:bg-[var(--surface-hover)]"
               >
                 <X className="h-4 w-4" />
               </button>
