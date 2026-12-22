@@ -102,10 +102,10 @@ Para compilar a partir do código-fonte:
 
 Você pode baixar diretamente a versão pronta na página de [Releases](https://github.com/Nadizin/XCompactor/releases):
 
-- Windows (instalador): `XCompactor_1.0.0_x64-setup.exe`
-- Windows (portátil): `XCompactor_1.0.0_x64-portable.exe`
-- Linux: `XCompactor_1.0.0_amd64.AppImage` (marque como executável com `chmod +x`)
-- Android: `XCompactor_1.0.0_android-universal.apk`
+- Windows (instalador): `XCompactor_1.1.0_x64-setup.exe`
+- Windows (portátil): `XCompactor_1.1.0_x64-portable.exe`
+- Linux: `XCompactor_1.1.0_amd64.AppImage` (marque como executável com `chmod +x`)
+- Android: `XCompactor_1.1.0_android-universal.apk`
 
 Para rodar em modo de desenvolvimento local:
 

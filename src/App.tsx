@@ -583,7 +583,7 @@ export function App() {
 
       <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
         <span className="font-mono text-xs text-[var(--fg-subtle)]">
-          XCompactor v1.0.0 · @Nadizin
+          XCompactor v1.1.0 · @Nadizin
         </span>
         <div className="flex items-center gap-2">
           <button

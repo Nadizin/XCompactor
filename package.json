@@ -1,7 +1,7 @@
 {
   "name": "xcompactor",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Compactador universal de alta performance para vídeos, imagens, áudios, PDFs e arquivos (Windows, Linux e Android)",
   "author": "Nadizin",
   "license": "MIT",
