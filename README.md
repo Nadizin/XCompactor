@@ -98,9 +98,9 @@ Para compilar a partir do código-fonte:
 
 Você pode baixar diretamente a versão pronta na página de [Releases](https://github.com/Nadizin/XCompactor/releases):
 
-- Windows (portátil): `XCompactor_2.0.0_x64-portable.exe`
-- Linux: `XCompactor_2.0.0_linux-x86_64.tar.gz` (extraia e execute `./xcompactor`)
-- Android: `XCompactor_2.0.0_android-universal.apk`
+- Windows (portátil): `XCompactor_2.0.1_x64-portable.exe`
+- Linux: `XCompactor_2.0.1_linux-x86_64.tar.gz` (extraia e execute `./xcompactor`)
+- Android: `XCompactor_2.0.1_android-universal.apk`
 
 Para rodar em modo de desenvolvimento local (interface nativa Rust):
 

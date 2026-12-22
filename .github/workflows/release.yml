@@ -147,28 +147,14 @@ jobs:
       - name: Install patched cargo-apk
         run: cargo install --git https://github.com/parasyte/cargo-apk.git --rev 282639508eeed7d73f2e1eaeea042da2716436d5 cargo-apk
 
-      - name: Build pure Rust Android APK
-        run: cargo apk build --release -p xcompactor-ui --lib
-
-      - name: Align and sign APK
+      - name: Prepare Android release keystore
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          mkdir -p artifacts
-          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-          RAW_APK=$(find target/release/apk -name "*.apk" | head -n 1)
-          echo "Found APK: $RAW_APK"
-          if [ -z "$RAW_APK" ]; then exit 1; fi
-
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/xcompactor.jks
             KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
-            KEY_ALIAS="$ANDROID_KEY_ALIAS"
-            KEY_PASS="$ANDROID_KEY_PASSWORD"
           else
             keytool -genkeypair -v \
               -keystore /tmp/xcompactor.jks \
@@ -177,23 +163,23 @@ jobs:
               -storepass xcompactor123 -keypass xcompactor123 \
               -dname "CN=XCompactor, O=Nadizin, C=BR"
             KS_PASS="xcompactor123"
-            KEY_ALIAS="xcompactor"
-            KEY_PASS="xcompactor123"
           fi
+          {
+            echo "CARGO_APK_RELEASE_KEYSTORE=/tmp/xcompactor.jks"
+            echo "CARGO_APK_RELEASE_KEYSTORE_PASSWORD=$KS_PASS"
+          } >> "$GITHUB_ENV"
 
-          OUT_APK="artifacts/XCompactor_${VER}_android-universal.apk"
-          if [[ "$RAW_APK" == *"-unsigned.apk" ]] || [[ "$RAW_APK" == *"unsigned"* ]]; then
-            "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" /tmp/aligned.apk
-            "$BUILD_TOOLS/apksigner" sign \
-              --ks /tmp/xcompactor.jks \
-              --ks-key-alias "$KEY_ALIAS" \
-              --ks-pass "pass:$KS_PASS" \
-              --key-pass "pass:$KEY_PASS" \
-              --out "$OUT_APK" \
-              /tmp/aligned.apk
-          else
-            cp "$RAW_APK" "$OUT_APK"
-          fi
+      - name: Build pure Rust Android APK
+        run: cargo apk build --release -p xcompactor-ui --lib
+
+      - name: Collect Android artifact
+        run: |
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
+          mkdir -p artifacts
+          RAW_APK=$(find target/release/apk -name "*.apk" | head -n 1)
+          echo "Found APK: $RAW_APK"
+          if [ -z "$RAW_APK" ]; then exit 1; fi
+          cp "$RAW_APK" "artifacts/XCompactor_${VER}_android-universal.apk"
           ls -lh artifacts/
 
       - name: Upload Android artifact
