@@ -11,84 +11,11 @@ permissions:
 
 jobs:
   build-windows:
-    name: Windows (Setup + Portable)
+    name: Windows (Portable)
     runs-on: windows-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Setup Rust MSVC
-        uses: dtolnay/rust-toolchain@stable
-
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: ". -> target"
-
-      - name: Install frontend dependencies
-        run: npm ci
-
-      - name: Build Tauri Windows (NSIS Setup + Binary)
-        run: npx tauri build --bundles nsis
-
-      - name: Collect Windows artifacts
-        shell: pwsh
-        run: |
-          $ver = (Get-Content package.json | ConvertFrom-Json).version
-          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
-
-          $nsis = Get-ChildItem "target/release/bundle/nsis/*-setup.exe" | Select-Object -First 1
-          if (-not $nsis) { throw "NSIS setup installer not found" }
-          Copy-Item $nsis.FullName "artifacts/XCompactor_${ver}_x64-setup.exe"
-
-          $exe = Get-Item "target/release/xcompactor.exe"
-          Copy-Item $exe.FullName "artifacts/XCompactor_${ver}_x64-portable.exe"
-
-          Get-ChildItem artifacts | Format-Table Name, Length
-
-      - name: Upload Windows artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: windows-artifacts
-          path: artifacts/*
-
-  build-linux:
-    name: Linux (AppImage)
-    runs-on: ubuntu-22.04
-    env:
-      NO_STRIP: "true"
-      APPIMAGE_EXTRACT_AND_RUN: "1"
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Install system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            libwebkit2gtk-4.1-dev \
-            librsvg2-dev \
-            patchelf \
-            libssl-dev \
-            libgtk-3-dev \
-            libayatana-appindicator3-dev \
-            xdg-utils \
-            build-essential \
-            curl \
-            wget \
-            file
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
 
       - name: Setup Rust
         uses: dtolnay/rust-toolchain@stable
@@ -98,20 +25,68 @@ jobs:
         with:
           workspaces: ". -> target"
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Build native Rust interface (Windows)
+        run: cargo build --release -p xcompactor-ui --bin xcompactor
 
-      - name: Build Tauri Linux (AppImage)
-        run: npx tauri build --bundles appimage
+      - name: Collect Windows artifacts
+        shell: pwsh
+        run: |
+          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[1]
+          New-Item -ItemType Directory -Force -Path artifacts | Out-Null
+          $exe = Get-Item "target/release/xcompactor.exe"
+          Copy-Item $exe.FullName "artifacts/XCompactor_${ver}_x64-portable.exe"
+          Get-ChildItem artifacts | Format-Table Name, Length
+
+      - name: Upload Windows artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-artifacts
+          path: artifacts/*
+
+  build-linux:
+    name: Linux (Portable)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            pkg-config \
+            libx11-dev \
+            libxcb1-dev \
+            libxcb-shape0-dev \
+            libxcb-xfixes0-dev \
+            libxcb-render0-dev \
+            libxrandr-dev \
+            libxi-dev \
+            libxcursor-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libwayland-dev \
+            libgl1-mesa-dev \
+            libegl1-mesa-dev \
+            libdbus-1-dev
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ". -> target"
+
+      - name: Build native Rust interface (Linux)
+        run: cargo build --release -p xcompactor-ui --bin xcompactor
 
       - name: Collect Linux artifact
         run: |
-          VER=$(node -p "require('./package.json').version")
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           mkdir -p artifacts
-          APPIMAGE=$(find target/release/bundle/appimage -name "*.AppImage" | head -n 1)
-          if [ -z "$APPIMAGE" ]; then echo "AppImage not found"; exit 1; fi
-          cp "$APPIMAGE" "artifacts/XCompactor_${VER}_amd64.AppImage"
-          chmod +x "artifacts/XCompactor_${VER}_amd64.AppImage"
+          tar -czf "artifacts/XCompactor_${VER}_linux-x86_64.tar.gz" -C target/release xcompactor
           ls -lh artifacts/
 
       - name: Upload Linux artifact
@@ -126,12 +101,6 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
 
       - name: Setup Java 17
         uses: actions/setup-java@v5
@@ -153,6 +122,7 @@ jobs:
           {
             echo "ANDROID_HOME=$SDK"
             echo "ANDROID_SDK_ROOT=$SDK"
+            echo "ANDROID_NDK_ROOT=$NDK"
             echo "NDK_HOME=$NDK"
             echo "ANDROID_NDK_HOME=$NDK"
             echo "CC_aarch64_linux_android=$TOOLCHAIN/aarch64-linux-android24-clang"
@@ -174,14 +144,11 @@ jobs:
           workspaces: ". -> target"
           prefix-key: android-rust
 
-      - name: Install frontend dependencies
-        run: npm ci
+      - name: Install patched cargo-apk
+        run: cargo install --git https://github.com/parasyte/cargo-apk.git --rev 282639508eeed7d73f2e1eaeea042da2716436d5 cargo-apk
 
-      - name: Initialize Tauri Android project
-        run: npx tauri android init --ci
-
-      - name: Build Tauri Android APK
-        run: npx tauri android build --apk --ci --target aarch64 --target armv7
+      - name: Build pure Rust Android APK
+        run: cargo apk build --release -p xcompactor-ui --lib
 
       - name: Align and sign APK
         env:
@@ -190,17 +157,13 @@ jobs:
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          VER=$(node -p "require('./package.json').version")
+          VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           mkdir -p artifacts
           BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
-          RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*universal*release*.apk" | head -n 1)
-          if [ -z "$RAW_APK" ]; then
-            RAW_APK=$(find src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          fi
+          RAW_APK=$(find target/release/apk -name "*.apk" | head -n 1)
           echo "Found APK: $RAW_APK"
           if [ -z "$RAW_APK" ]; then exit 1; fi
 
-          # Create or decode keystore
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/xcompactor.jks
             KS_PASS="$ANDROID_KEYSTORE_PASSWORD"
@@ -219,7 +182,7 @@ jobs:
           fi
 
           OUT_APK="artifacts/XCompactor_${VER}_android-universal.apk"
-          if [[ "$RAW_APK" == *"-unsigned.apk" ]]; then
+          if [[ "$RAW_APK" == *"-unsigned.apk" ]] || [[ "$RAW_APK" == *"unsigned"* ]]; then
             "$BUILD_TOOLS/zipalign" -f -p 4 "$RAW_APK" /tmp/aligned.apk
             "$BUILD_TOOLS/apksigner" sign \
               --ks /tmp/xcompactor.jks \

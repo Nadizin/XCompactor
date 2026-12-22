@@ -205,7 +205,7 @@ pub enum VideoAudioCodec {
     None,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct VideoSettings {
     pub container: VideoContainer,
@@ -287,7 +287,7 @@ pub enum ImageResizeMode {
     MaxDimensions,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ImageSettings {
     pub format: ImageOutputFormat,
@@ -370,7 +370,7 @@ impl AudioSampleRate {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct AudioSettings {
     pub format: AudioOutputFormat,
@@ -404,7 +404,7 @@ pub enum PdfMode {
     Custom,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PdfSettings {
     pub mode: PdfMode,
@@ -428,7 +428,7 @@ impl Default for PdfSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DocumentSettings {
     pub recompress_office_media: bool,
@@ -498,7 +498,7 @@ pub enum ArchiveBundleMode {
     SingleArchive,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ArchiveSettings {
     pub format: ArchiveFormat,
@@ -522,7 +522,7 @@ impl Default for ArchiveSettings {
     }
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct CompressionConfig {
     pub preset: CompressionPreset,

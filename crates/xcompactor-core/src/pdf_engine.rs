@@ -48,7 +48,12 @@ fn try_recompress_image_stream(
     } else if is_flate || is_raw {
         let w = dict.get(b"Width").ok()?.as_i64().ok()? as u32;
         let h = dict.get(b"Height").ok()?.as_i64().ok()? as u32;
-        let bpc = dict.get(b"BitsPerComponent").ok()?.as_i64().ok().unwrap_or(8);
+        let bpc = dict
+            .get(b"BitsPerComponent")
+            .ok()?
+            .as_i64()
+            .ok()
+            .unwrap_or(8);
         if bpc != 8 || w == 0 || h == 0 || w > 12000 || h > 12000 {
             return None;
         }
@@ -99,11 +104,7 @@ fn try_recompress_image_stream(
     }
 }
 
-pub fn compress_pdf(
-    input_path: &Path,
-    output_path: &Path,
-    settings: &PdfSettings,
-) -> Result<()> {
+pub fn compress_pdf(input_path: &Path, output_path: &Path, settings: &PdfSettings) -> Result<()> {
     let mut doc = Document::load(input_path)
         .map_err(|e| CompactorError::Pdf(format!("Falha ao abrir PDF: {e}")))?;
 
@@ -135,9 +136,15 @@ pub fn compress_pdf(
                     max_dim,
                     grayscale,
                 ) {
-                    stream.dict.set(b"Filter".to_vec(), Object::Name(b"DCTDecode".to_vec()));
-                    stream.dict.set(b"Width".to_vec(), Object::Integer(nw as i64));
-                    stream.dict.set(b"Height".to_vec(), Object::Integer(nh as i64));
+                    stream
+                        .dict
+                        .set(b"Filter".to_vec(), Object::Name(b"DCTDecode".to_vec()));
+                    stream
+                        .dict
+                        .set(b"Width".to_vec(), Object::Integer(nw as i64));
+                    stream
+                        .dict
+                        .set(b"Height".to_vec(), Object::Integer(nh as i64));
                     stream
                         .dict
                         .set(b"BitsPerComponent".to_vec(), Object::Integer(8));
@@ -151,10 +158,9 @@ pub fn compress_pdf(
                     );
                     stream.dict.remove(b"DecodeParms");
                     stream.dict.remove(b"Predictor");
-                    stream.dict.set(
-                        b"Length".to_vec(),
-                        Object::Integer(jpeg_bytes.len() as i64),
-                    );
+                    stream
+                        .dict
+                        .set(b"Length".to_vec(), Object::Integer(jpeg_bytes.len() as i64));
                     stream.content = jpeg_bytes;
                     continue;
                 }

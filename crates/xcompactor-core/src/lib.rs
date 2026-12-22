@@ -9,7 +9,7 @@ pub mod pdf_engine;
 pub mod presets;
 pub mod types;
 
-pub use batch::{run_batch, BatchCancelHandle, BatchCallbacks};
+pub use batch::{run_batch, BatchCallbacks, BatchCancelHandle};
 pub use detect::{detect_category, inspect_file};
 pub use error::{CompactorError, Result};
 pub use ffmpeg::{detect_capabilities, set_custom_ffmpeg_path};

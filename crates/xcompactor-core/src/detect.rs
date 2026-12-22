@@ -30,9 +30,9 @@ pub fn detect_category(path: &Path) -> FileCategory {
 
     match ext.as_str() {
         // Video
-        "mp4" | "mkv" | "mov" | "avi" | "webm" | "flv" | "wmv" | "m4v" | "mpg" | "mpeg"
-        | "3gp" | "3g2" | "ogv" | "ts" | "mts" | "m2ts" | "vob" | "asf" | "rm" | "rmvb"
-        | "divx" | "f4v" | "mxf" => FileCategory::Video,
+        "mp4" | "mkv" | "mov" | "avi" | "webm" | "flv" | "wmv" | "m4v" | "mpg" | "mpeg" | "3gp"
+        | "3g2" | "ogv" | "ts" | "mts" | "m2ts" | "vob" | "asf" | "rm" | "rmvb" | "divx"
+        | "f4v" | "mxf" => FileCategory::Video,
 
         // Image
         "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "webp" | "avif" | "heic" | "heif" | "jxl"
@@ -53,9 +53,10 @@ pub fn detect_category(path: &Path) -> FileCategory {
         | "html" | "htm" | "css" | "txt" | "md" | "csv" | "log" | "rtf" => FileCategory::Document,
 
         // Archives
-        "zip" | "7z" | "zst" | "zstd" | "gz" | "gzip" | "bz2" | "bzip2" | "xz" | "lzma"
-        | "br" | "tar" | "tgz" | "tbz2" | "txz" | "tzst" | "rar" | "cab" | "iso" | "apk"
-        | "jar" => FileCategory::Archive,
+        "zip" | "7z" | "zst" | "zstd" | "gz" | "gzip" | "bz2" | "bzip2" | "xz" | "lzma" | "br"
+        | "tar" | "tgz" | "tbz2" | "txz" | "tzst" | "rar" | "cab" | "iso" | "apk" | "jar" => {
+            FileCategory::Archive
+        }
 
         _ => detect_by_magic_bytes(path).unwrap_or(FileCategory::Other),
     }
@@ -92,7 +93,12 @@ fn detect_by_magic_bytes(path: &Path) -> Option<FileCategory> {
         if b.len() >= 8 && &b[4..8] == b"ftyp" {
             if b.len() >= 12 {
                 let brand = &b[8..12];
-                if brand == b"avif" || brand == b"avis" || brand == b"heic" || brand == b"heix" || brand == b"mif1" {
+                if brand == b"avif"
+                    || brand == b"avis"
+                    || brand == b"heic"
+                    || brand == b"heix"
+                    || brand == b"mif1"
+                {
                     return Some(FileCategory::Image);
                 }
                 if brand == b"M4A " || brand == b"M4B " {
@@ -118,7 +124,10 @@ fn detect_by_magic_bytes(path: &Path) -> Option<FileCategory> {
 }
 
 pub fn is_office_zip_extension(ext: &str) -> bool {
-    matches!(ext, "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "epub")
+    matches!(
+        ext,
+        "docx" | "xlsx" | "pptx" | "odt" | "ods" | "odp" | "epub"
+    )
 }
 
 pub fn inspect_file(path_str: &str, with_probe: bool) -> Result<FileEntry> {

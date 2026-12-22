@@ -62,7 +62,10 @@ fn make_sample_pdf_with_image(path: &Path) {
             "Im0" => img_id,
         },
     });
-    let content = Stream::new(dictionary! {}, b"q 240 0 0 180 50 500 cm /Im0 Do Q".to_vec());
+    let content = Stream::new(
+        dictionary! {},
+        b"q 240 0 0 180 50 500 cm /Im0 Do Q".to_vec(),
+    );
     let content_id = doc.add_object(content);
     let page_id = doc.add_object(dictionary! {
         "Type" => "Page",
@@ -107,12 +110,24 @@ impl BatchCallbacks for NoopCallbacks {
 #[test]
 fn test_detect_categories() {
     assert_eq!(detect_category(Path::new("video.mp4")), FileCategory::Video);
-    assert_eq!(detect_category(Path::new("photo.avif")), FileCategory::Image);
+    assert_eq!(
+        detect_category(Path::new("photo.avif")),
+        FileCategory::Image
+    );
     assert_eq!(detect_category(Path::new("song.opus")), FileCategory::Audio);
     assert_eq!(detect_category(Path::new("doc.pdf")), FileCategory::Pdf);
-    assert_eq!(detect_category(Path::new("report.docx")), FileCategory::Document);
-    assert_eq!(detect_category(Path::new("backup.tar.zst")), FileCategory::Archive);
-    assert_eq!(detect_category(Path::new("bundle.7z")), FileCategory::Archive);
+    assert_eq!(
+        detect_category(Path::new("report.docx")),
+        FileCategory::Document
+    );
+    assert_eq!(
+        detect_category(Path::new("backup.tar.zst")),
+        FileCategory::Archive
+    );
+    assert_eq!(
+        detect_category(Path::new("bundle.7z")),
+        FileCategory::Archive
+    );
 }
 
 #[test]
@@ -208,10 +223,7 @@ fn test_document_engines_docx_svg_json() {
     make_sample_docx(&docx, &img);
     let docx_out = dir.path().join("sample_out.docx");
     compress_document(&docx, &docx_out, &DocumentSettings::default()).unwrap();
-    assert!(
-        std::fs::metadata(&docx_out).unwrap().len()
-            < std::fs::metadata(&docx).unwrap().len()
-    );
+    assert!(std::fs::metadata(&docx_out).unwrap().len() < std::fs::metadata(&docx).unwrap().len());
 
     let svg = dir.path().join("icon.svg");
     std::fs::write(
@@ -225,7 +237,11 @@ fn test_document_engines_docx_svg_json() {
     assert!(!min_svg.contains("comment") && !min_svg.contains("metadata"));
 
     let json = dir.path().join("data.json");
-    std::fs::write(&json, "{\n  \"hello\": \"world\",\n  \"nums\": [1, 2, 3]\n}\n").unwrap();
+    std::fs::write(
+        &json,
+        "{\n  \"hello\": \"world\",\n  \"nums\": [1, 2, 3]\n}\n",
+    )
+    .unwrap();
     let json_out = dir.path().join("data_out.json");
     compress_document(&json, &json_out, &DocumentSettings::default()).unwrap();
     assert_eq!(
@@ -260,9 +276,15 @@ fn test_archive_formats_roundtrip() {
         };
         compress_to_archive(&[src.clone()], &out, &settings).unwrap();
         let comp_len = std::fs::metadata(&out).unwrap().len();
-        assert!(comp_len > 0 && comp_len < content.len() as u64, "format {:?} failed to shrink", fmt);
+        assert!(
+            comp_len > 0 && comp_len < content.len() as u64,
+            "format {:?} failed to shrink",
+            fmt
+        );
 
-        let ext_dir = dir.path().join(format!("extract_{}", fmt.extension().replace('.', "_")));
+        let ext_dir = dir
+            .path()
+            .join(format!("extract_{}", fmt.extension().replace('.', "_")));
         extract_archive(&out, &ext_dir).unwrap();
         let extracted = ext_dir.join(match fmt {
             ArchiveFormat::TarZst | ArchiveFormat::Zip | ArchiveFormat::Sevenz => "payload.txt",
@@ -373,9 +395,15 @@ async fn test_video_audio_and_batch_if_ffmpeg_present() {
     assert!(st.success());
 
     let opus_out = dir.path().join("tone.opus");
-    compress_audio(&wav, &opus_out, &AudioSettings::default(), rx, |_, _, _, _| {})
-        .await
-        .unwrap();
+    compress_audio(
+        &wav,
+        &opus_out,
+        &AudioSettings::default(),
+        rx,
+        |_, _, _, _| {},
+    )
+    .await
+    .unwrap();
     assert!(std::fs::metadata(&opus_out).unwrap().len() < std::fs::metadata(&wav).unwrap().len());
 
     // Batch run mixing image + pdf + text
@@ -390,9 +418,21 @@ async fn test_video_audio_and_batch_if_ffmpeg_present() {
     cfg.output_dir = Some(dir.path().join("batch_out").to_string_lossy().to_string());
     let summary = run_batch(
         vec![
-            BatchItemInput { id: "1".into(), path: img.to_string_lossy().into(), override_config: None },
-            BatchItemInput { id: "2".into(), path: pdf.to_string_lossy().into(), override_config: None },
-            BatchItemInput { id: "3".into(), path: txt.to_string_lossy().into(), override_config: None },
+            BatchItemInput {
+                id: "1".into(),
+                path: img.to_string_lossy().into(),
+                override_config: None,
+            },
+            BatchItemInput {
+                id: "2".into(),
+                path: pdf.to_string_lossy().into(),
+                override_config: None,
+            },
+            BatchItemInput {
+                id: "3".into(),
+                path: txt.to_string_lossy().into(),
+                override_config: None,
+            },
         ],
         cfg,
         cancel,

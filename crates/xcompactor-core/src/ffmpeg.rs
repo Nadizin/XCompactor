@@ -293,7 +293,14 @@ pub fn detect_capabilities() -> SystemCapabilities {
                     available_video_encoders.push(enc.to_string());
                 }
             }
-            for enc in ["aac", "libopus", "libmp3lame", "flac", "libvorbis", "pcm_s16le"] {
+            for enc in [
+                "aac",
+                "libopus",
+                "libmp3lame",
+                "flac",
+                "libvorbis",
+                "pcm_s16le",
+            ] {
                 let present = text.contains(enc);
                 encoder_flags.insert(enc.to_string(), present);
                 if present {
@@ -426,7 +433,10 @@ fn pick_video_encoder(
         VideoCodec::Copy => ("copy", HwAccel::Cpu),
         VideoCodec::Gif => ("gif", HwAccel::Cpu),
         VideoCodec::H264 | VideoCodec::Auto => {
-            if matches!(hw, HwAccel::Nvenc | HwAccel::Auto) && has("h264_nvenc") && hw != HwAccel::Cpu {
+            if matches!(hw, HwAccel::Nvenc | HwAccel::Auto)
+                && has("h264_nvenc")
+                && hw != HwAccel::Cpu
+            {
                 if hw == HwAccel::Nvenc {
                     return ("h264_nvenc", HwAccel::Nvenc);
                 }
@@ -488,7 +498,8 @@ fn pick_video_encoder(
 }
 
 pub fn video_output_extension(input_path: &Path, settings: &VideoSettings) -> String {
-    if matches!(settings.codec, VideoCodec::Gif) || matches!(settings.container, VideoContainer::Gif)
+    if matches!(settings.codec, VideoCodec::Gif)
+        || matches!(settings.container, VideoContainer::Gif)
     {
         return "gif".to_string();
     }
@@ -665,7 +676,9 @@ fn build_video_filter(settings: &VideoSettings) -> Option<String> {
         VideoResolution::Original => {}
         VideoResolution::Custom => {
             if let (Some(w), Some(h)) = (settings.custom_width, settings.custom_height) {
-                filters.push(format!("scale=trunc(min(iw\\,{w})/2)*2:trunc(min(ih\\,{h})/2)*2"));
+                filters.push(format!(
+                    "scale=trunc(min(iw\\,{w})/2)*2:trunc(min(ih\\,{h})/2)*2"
+                ));
             } else if let Some(w) = settings.custom_width {
                 filters.push(format!("scale=trunc(min(iw\\,{w})/2)*2:-2"));
             } else if let Some(h) = settings.custom_height {
@@ -688,12 +701,7 @@ fn build_video_filter(settings: &VideoSettings) -> Option<String> {
     }
 }
 
-fn push_audio_args(
-    args: &mut Vec<String>,
-    codec: VideoAudioCodec,
-    bitrate_kbps: u32,
-    ext: &str,
-) {
+fn push_audio_args(args: &mut Vec<String>, codec: VideoAudioCodec, bitrate_kbps: u32, ext: &str) {
     match codec {
         VideoAudioCodec::None => {
             args.push("-an".to_string());
@@ -716,14 +724,22 @@ fn push_audio_args(
             args.push(format!("{}k", bitrate_kbps.max(24)));
         }
         VideoAudioCodec::Mp3 => {
-            let chosen = if ext == "webm" { "libopus" } else { "libmp3lame" };
+            let chosen = if ext == "webm" {
+                "libopus"
+            } else {
+                "libmp3lame"
+            };
             args.push("-c:a".to_string());
             args.push(chosen.to_string());
             args.push("-b:a".to_string());
             args.push(format!("{}k", bitrate_kbps.max(32)));
         }
         VideoAudioCodec::Flac => {
-            let chosen = if ext == "mp4" || ext == "webm" { "aac" } else { "flac" };
+            let chosen = if ext == "mp4" || ext == "webm" {
+                "aac"
+            } else {
+                "flac"
+            };
             args.push("-c:a".to_string());
             args.push(chosen.to_string());
         }
@@ -807,7 +823,12 @@ where
             "-c:v".to_string(),
             "copy".to_string(),
         ];
-        push_audio_args(&mut args, settings.audio_codec, settings.audio_bitrate_kbps, &out_ext);
+        push_audio_args(
+            &mut args,
+            settings.audio_codec,
+            settings.audio_bitrate_kbps,
+            &out_ext,
+        );
         if settings.strip_metadata {
             args.push("-map_metadata".to_string());
             args.push("-1".to_string());
@@ -835,7 +856,8 @@ where
             let dur = duration.unwrap_or(0.0);
             if dur <= 0.1 {
                 return Err(CompactorError::InvalidConfig(
-                    "Não foi possível detectar a duração do vídeo para o modo Tamanho Alvo.".to_string(),
+                    "Não foi possível detectar a duração do vídeo para o modo Tamanho Alvo."
+                        .to_string(),
                 ));
             }
             let target_bits = settings.target_size_mb.max(0.2) * 8.0 * 1024.0 * 1024.0 * 0.94;
@@ -1026,7 +1048,12 @@ where
                 "-passlogfile".to_string(),
                 passlog_str.clone(),
             ]);
-            push_audio_args(&mut p2, settings.audio_codec, settings.audio_bitrate_kbps, &out_ext);
+            push_audio_args(
+                &mut p2,
+                settings.audio_codec,
+                settings.audio_bitrate_kbps,
+                &out_ext,
+            );
             if settings.strip_metadata {
                 p2.push("-map_metadata".to_string());
                 p2.push("-1".to_string());
@@ -1063,7 +1090,12 @@ where
 
     let mut args = vec!["-i".to_string(), input_path.to_string_lossy().to_string()];
     build_common_video_args(&mut args);
-    push_audio_args(&mut args, settings.audio_codec, settings.audio_bitrate_kbps, &out_ext);
+    push_audio_args(
+        &mut args,
+        settings.audio_codec,
+        settings.audio_bitrate_kbps,
+        &out_ext,
+    );
     if settings.strip_metadata {
         args.push("-map_metadata".to_string());
         args.push("-1".to_string());
@@ -1098,7 +1130,9 @@ where
     F: FnMut(f64, String, Option<String>, Option<f64>),
 {
     let ffmpeg = find_ffmpeg().ok_or_else(|| {
-        CompactorError::FfmpegUnavailable("FFmpeg não encontrado para compressão de áudio.".to_string())
+        CompactorError::FfmpegUnavailable(
+            "FFmpeg não encontrado para compressão de áudio.".to_string(),
+        )
     })?;
     let duration = probe_media(input_path).ok().and_then(|p| p.duration_secs);
     let out_ext = output_path
@@ -1198,30 +1232,29 @@ where
     .await
 }
 
-pub fn encode_webp_lossy_ffmpeg(input_png_bytes: &[u8], output_path: &Path, quality: u8) -> Result<()> {
-    let ffmpeg = find_ffmpeg()
-        .ok_or_else(|| CompactorError::FfmpegUnavailable("FFmpeg not available for lossy WebP".to_string()))?;
+pub fn encode_webp_lossy_ffmpeg(
+    input_png_bytes: &[u8],
+    output_path: &Path,
+    quality: u8,
+) -> Result<()> {
+    let ffmpeg = find_ffmpeg().ok_or_else(|| {
+        CompactorError::FfmpegUnavailable("FFmpeg not available for lossy WebP".to_string())
+    })?;
     let tmp_in = output_path.with_extension("xcompactor_in.png");
     std::fs::write(&tmp_in, input_png_bytes)?;
 
     let mut cmd = std::process::Command::new(ffmpeg);
-    cmd.args([
-        "-y",
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-i",
-    ])
-    .arg(&tmp_in)
-    .args([
-        "-c:v",
-        "libwebp",
-        "-quality",
-        &quality.clamp(1, 100).to_string(),
-        "-compression_level",
-        "6",
-    ])
-    .arg(output_path);
+    cmd.args(["-y", "-hide_banner", "-loglevel", "error", "-i"])
+        .arg(&tmp_in)
+        .args([
+            "-c:v",
+            "libwebp",
+            "-quality",
+            &quality.clamp(1, 100).to_string(),
+            "-compression_level",
+            "6",
+        ])
+        .arg(output_path);
 
     #[cfg(target_os = "windows")]
     {

@@ -17,10 +17,7 @@ fn write_tar_bytes(inputs: &[PathBuf]) -> Result<Vec<u8>> {
     {
         let mut builder = tar::Builder::new(&mut tar_buf);
         for p in inputs {
-            let name = p
-                .file_name()
-                .and_then(|s| s.to_str())
-                .unwrap_or("file");
+            let name = p.file_name().and_then(|s| s.to_str()).unwrap_or("file");
             if p.is_file() {
                 let mut f = File::open(p)?;
                 builder.append_file(name, &mut f)?;
@@ -130,7 +127,12 @@ fn write_7z(inputs: &[PathBuf], output_path: &Path) -> Result<()> {
     Ok(())
 }
 
-fn encode_stream(reader: impl Read, output_path: &Path, fmt: ArchiveFormat, level: u8) -> Result<()> {
+fn encode_stream(
+    reader: impl Read,
+    output_path: &Path,
+    fmt: ArchiveFormat,
+    level: u8,
+) -> Result<()> {
     let out = BufWriter::new(File::create(output_path)?);
     match fmt {
         ArchiveFormat::Zst | ArchiveFormat::TarZst => {
@@ -178,7 +180,9 @@ pub fn compress_to_archive(
     settings: &ArchiveSettings,
 ) -> Result<()> {
     if inputs.is_empty() {
-        return Err(CompactorError::InvalidConfig("Nenhum arquivo informado.".to_string()));
+        return Err(CompactorError::InvalidConfig(
+            "Nenhum arquivo informado.".to_string(),
+        ));
     }
 
     match settings.format {
@@ -186,7 +190,12 @@ pub fn compress_to_archive(
         ArchiveFormat::Sevenz => write_7z(inputs, output_path),
         ArchiveFormat::TarZst | ArchiveFormat::TarXz | ArchiveFormat::TarGz => {
             let tar_bytes = write_tar_bytes(inputs)?;
-            encode_stream(tar_bytes.as_slice(), output_path, settings.format, settings.level)
+            encode_stream(
+                tar_bytes.as_slice(),
+                output_path,
+                settings.format,
+                settings.level,
+            )
         }
         fmt => {
             if inputs.len() == 1 && inputs[0].is_file() {
@@ -262,7 +271,10 @@ pub fn extract_archive(input_path: &Path, output_dir: &Path) -> Result<Vec<PathB
             Ok(vec![output_dir.to_path_buf()])
         }
         "zst" | "zstd" => {
-            let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let stem = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
             let dest = output_dir.join(stem);
             let mut dec = zstd::stream::Decoder::new(BufReader::new(File::open(input_path)?))?;
             let mut out = BufWriter::new(File::create(&dest)?);
@@ -270,7 +282,10 @@ pub fn extract_archive(input_path: &Path, output_dir: &Path) -> Result<Vec<PathB
             Ok(vec![dest])
         }
         "gz" | "gzip" => {
-            let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let stem = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
             let dest = output_dir.join(stem);
             let mut dec = GzDecoder::new(BufReader::new(File::open(input_path)?));
             let mut out = BufWriter::new(File::create(&dest)?);
@@ -278,7 +293,10 @@ pub fn extract_archive(input_path: &Path, output_dir: &Path) -> Result<Vec<PathB
             Ok(vec![dest])
         }
         "bz2" | "bzip2" => {
-            let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let stem = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
             let dest = output_dir.join(stem);
             let mut dec = BzDecoder::new(BufReader::new(File::open(input_path)?));
             let mut out = BufWriter::new(File::create(&dest)?);
@@ -286,7 +304,10 @@ pub fn extract_archive(input_path: &Path, output_dir: &Path) -> Result<Vec<PathB
             Ok(vec![dest])
         }
         "xz" => {
-            let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let stem = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
             let dest = output_dir.join(stem);
             let mut dec = lzma_rust2::XZReader::new(BufReader::new(File::open(input_path)?), false);
             let mut out = BufWriter::new(File::create(&dest)?);
@@ -294,7 +315,10 @@ pub fn extract_archive(input_path: &Path, output_dir: &Path) -> Result<Vec<PathB
             Ok(vec![dest])
         }
         "br" => {
-            let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("output");
+            let stem = input_path
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("output");
             let dest = output_dir.join(stem);
             let mut dec = brotli::Decompressor::new(BufReader::new(File::open(input_path)?), 4096);
             let mut out = BufWriter::new(File::create(&dest)?);

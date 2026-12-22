@@ -56,9 +56,9 @@
   <img src="images/screenshot-mobile.png" alt="XCompactor Mobile" width="260">
 </p>
 
-O XCompactor junta em um único aplicativo a compressão de arquivos de mídia e documentos que normalmente exige várias ferramentas separadas. O motor de processamento foi escrito em Rust e roda em paralelo para lidar com filas grandes sem travar a interface.
+O XCompactor junta em um único aplicativo a compressão de arquivos de mídia e documentos que normalmente exige várias ferramentas separadas. Todo o aplicativo — motor de compressão e interface — foi escrito em Rust puro. A interface nativa usa `egui`/`eframe`, sem Electron, sem Tauri, sem WebView, sem HTML/CSS/JavaScript e sem Node.js. O motor de processamento roda em paralelo para lidar com filas grandes sem travar a interface.
 
-Na prática, ele cobre compressão sem perda, visualmente intacta, equilibrada, alta e agressiva. Cada categoria tem controles diretos para quem quer apenas escolher um modo e clicar em compactar, além de um painel de controles avançados para mexer em codec, CRF, resolução, FPS, aceleração de GPU, subsampling, nível de quantização ou algoritmo de empacotamento. O limite máximo de tamanho deixou de ser um modo separado: agora é um parâmetro global opcional dentro do painel de configuração, com caixa de seleção, campo em MB e atalhos rápidos (8 MB Discord, 16 MB WhatsApp, 25 MB e-mail, 50 MB ou valor livre).
+Na prática, ele cobre compressão sem perda, visualmente intacta, equilibrada, alta e agressiva. Cada categoria tem controles diretos para quem quer apenas escolher um modo e clicar em compactar, além de um painel de controles avançados para mexer em codec, CRF, resolução, FPS, aceleração de GPU, subsampling, nível de quantização ou algoritmo de empacotamento. O limite máximo de tamanho é um parâmetro global opcional dentro do painel de configuração, sempre visível em todos os formatos (vídeo, imagem, áudio, PDF, documentos e arquivos), com caixa de seleção, campo em MB e atalhos rápidos (8 MB Discord, 10 MB, 16 MB WhatsApp, 25 MB e-mail e 50 MB).
 
 Formatos atendidos pelo motor atual:
 
@@ -69,17 +69,14 @@ Formatos atendidos pelo motor atual:
 - Documentos Office e EPUB (DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB) recomprimindo imagens internas e reempacotando o ZIP, além de minificação de SVG e JSON, com redução progressiva das imagens internas para respeitar o limite de tamanho.
 - Arquivos em geral com Zstandard (.zst), 7-Zip (.7z), ZIP (Deflate, BZip2, Zstd ou Store), XZ (.xz), Brotli (.br), Gzip (.gz), BZip2 (.bz2) e variantes TAR, tanto em arquivo individual quanto em pacote único ou extração.
 
-No celular e em telas menores que 768 px, a interface muda para barra de navegação inferior (Fila, Modos, Histórico e Ajustes), chips horizontais de preset, barra de ação flutuante e modais no formato bottom sheet. O app também detecta automaticamente se está em português ou inglês na barra superior (PT/EN) e oferece tema claro e escuro.
+Em janelas estreitas e no celular, a interface nativa muda para navegação inferior (Fila, Modos, Histórico e Ajustes) e mantém o controle de limite de tamanho visível em todos os formatos. O app oferece interface em português e inglês (PT/EN), tema claro e escuro, seletor nativo de arquivos/pastas, arrastar e soltar e abertura da pasta de saída.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
 ### Feito Com
 
 * [![Rust][Rust-badge]][Rust-url]
-* [![Tauri][Tauri-badge]][Tauri-url]
-* [![React][React-badge]][React-url]
-* [![TypeScript][TypeScript-badge]][TypeScript-url]
-* [![Tailwind CSS][Tailwind-badge]][Tailwind-url]
+* [![egui][egui-badge]][egui-url]
 * [![FFmpeg][FFmpeg-badge]][FFmpeg-url]
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
@@ -92,31 +89,28 @@ Para apenas usar os binários prontos, baixe a release correspondente ao seu sis
 
 Para compilar a partir do código-fonte:
 
-- Node.js 20 ou superior e npm
-- Rust (toolchain estável) com Cargo
-- No Windows, Build Tools do Visual Studio (MSVC) ou MinGW para o core
-- No Linux, bibliotecas do WebKitGTK 4.1 (`libwebkit2gtk-4.1-dev`, `libappindicator3-dev`, `librsvg2-dev`, `patchelf`, `libssl-dev`, `libgtk-3-dev`)
-- Para gerar o APK Android, JDK 17, Android SDK e NDK
+- Rust (toolchain estável) com Cargo — não há dependência de Node.js, npm, Electron ou Tauri
+- No Windows, Build Tools do Visual Studio (MSVC)
+- No Linux, bibliotecas de sistema para janela/OpenGL (`libx11-dev`, `libxcb1-dev`, `libxrandr-dev`, `libxi-dev`, `libxcursor-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libwayland-dev`, `libgl1-mesa-dev`, `libegl1-mesa-dev`, `pkg-config`)
+- Para gerar o APK Android: JDK 17, Android SDK/NDK e `cargo-apk`
 
 ### Instalação
 
 Você pode baixar diretamente a versão pronta na página de [Releases](https://github.com/Nadizin/XCompactor/releases):
 
-- Windows (instalador): `XCompactor_1.2.0_x64-setup.exe`
-- Windows (portátil): `XCompactor_1.2.0_x64-portable.exe`
-- Linux: `XCompactor_1.2.0_amd64.AppImage` (marque como executável com `chmod +x`)
-- Android: `XCompactor_1.2.0_android-universal.apk`
+- Windows (portátil): `XCompactor_2.0.0_x64-portable.exe`
+- Linux: `XCompactor_2.0.0_linux-x86_64.tar.gz` (extraia e execute `./xcompactor`)
+- Android: `XCompactor_2.0.0_android-universal.apk`
 
-Para rodar em modo de desenvolvimento local:
+Para rodar em modo de desenvolvimento local (interface nativa Rust):
 
 ```sh
 git clone https://github.com/Nadizin/XCompactor.git
 cd XCompactor
-npm install
-npm run tauri dev
+cargo run -p xcompactor-ui
 ```
 
-Para executar apenas os testes automatizados do motor de compressão em Rust:
+Para executar os testes automatizados do motor de compressão em Rust:
 
 ```sh
 cargo test -p xcompactor-core
@@ -125,7 +119,7 @@ cargo test -p xcompactor-core
 Para gerar o build de produção:
 
 ```sh
-npm run tauri build
+cargo build --release -p xcompactor-ui
 ```
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
@@ -134,19 +128,19 @@ npm run tauri build
 
 1. Arraste vários arquivos para a janela ou clique em **Adicionar arquivos** (no desktop também há o botão **Pasta**).
 2. Escolha um dos presets na faixa superior: Sem perda, Visual intacto, Equilibrado, Alta, Agressivo ou Manual.
-3. Ajuste os parâmetros por categoria no painel lateral (ou na aba **Modos** no mobile). Para limitar o tamanho do arquivo, ative a caixa **Limite máximo de tamanho** nesse mesmo painel e informe o valor em MB ou escolha um dos atalhos rápidos. Para mudar apenas um arquivo específico da fila, clique no ícone de sliders dentro do cartão dele.
+3. Ajuste os parâmetros por categoria no painel lateral (ou na aba **Modos** no mobile). Para limitar o tamanho do arquivo, ative a caixa **Limite máximo de tamanho** nesse mesmo painel — ela aparece em todos os formatos, não só em vídeo — e informe o valor em MB ou escolha um dos atalhos rápidos. Para mudar apenas um arquivo específico da fila, clique em **Ajustar** dentro do cartão dele.
 4. Clique em **Compactar**. A opção de manter o arquivo original caso o resultado não fique menor vem ativada por padrão quando o formato de saída não muda.
 5. Ao terminar, use **Abrir pasta** direto no item concluído.
 
-Quando aberto apenas no navegador (via `npm run dev`), o XCompactor funciona em modo web: comprime imagens localmente usando Canvas API e mostra o restante da interface para preview.
+A interface é 100% nativa em Rust: não exige navegador, servidor de desenvolvimento, Electron ou WebView.
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
 
 ## Estrutura do Projeto
 
 ```text
-├── .github/workflows/release.yml   # Builds automáticos (Windows, Linux AppImage e Android APK)
-├── assets/                         # Ícone vetorial SVG e logo PNG em 1024x1024
+├── .github/workflows/release.yml   # Builds automáticos (Windows, Linux e Android)
+├── assets/                         # Ícone vetorial SVG, logo PNG e ícone da janela
 ├── crates/xcompactor-core/         # Motor Rust de compressão e testes de integração
 │   ├── src/
 │   │   ├── archive_engine.rs       # Zstd, 7z, ZIP, XZ, Brotli, Gzip, BZip2 e extração
@@ -159,15 +153,15 @@ Quando aberto apenas no navegador (via `npm run dev`), o XCompactor funciona em 
 │   │   ├── presets.rs              # Definição dos presets globais
 │   │   └── types.rs                # Estruturas e configurações serializáveis
 │   └── tests/integration_tests.rs  # Testes com arquivos reais de cada categoria
-├── images/                         # Screenshots desktop e mobile
-├── src/                            # Interface React + TypeScript + Tailwind CSS
-│   ├── components/
-│   │   ├── ConfigPanel.tsx         # Controles por categoria e seção avançada
-│   │   └── QueueCard.tsx           # Cartão de item na fila com progresso e ações
-│   ├── services/backend.ts         # Ponte Tauri IPC com fallback web para imagens
-│   ├── i18n.ts                     # Textos PT-BR/EN, presets e utilitários
-│   └── types.ts                    # Tipos compartilhados com o backend
-└── src-tauri/                      # Host Tauri v2 (desktop e Android) e ícones gerados
+├── crates/xcompactor-ui/           # Interface nativa 100% Rust com egui/eframe
+│   ├── src/
+│   │   ├── app.rs                  # Estado da fila, eventos, diálogos nativos e telas
+│   │   ├── config_panel.rs         # Controles por categoria + limite máximo de tamanho
+│   │   ├── i18n.rs                 # Textos PT-BR/EN, presets e formatação
+│   │   ├── theme.rs                # Cores, estilos e temas claro/escuro
+│   │   ├── lib.rs                  # Inicialização desktop/Android e ícone
+│   │   └── main.rs                 # Binário desktop
+└── images/                         # Screenshots desktop e mobile
 ```
 
 <p align="right">(<a href="#readme-top">voltar ao topo</a>)</p>
@@ -198,13 +192,7 @@ Link do projeto: [https://github.com/Nadizin/XCompactor](https://github.com/Nadi
 [product-screenshot]: images/screenshot-desktop.png
 [Rust-badge]: https://img.shields.io/badge/Rust-000000?style=for-the-badge&logo=rust&logoColor=white
 [Rust-url]: https://www.rust-lang.org/
-[Tauri-badge]: https://img.shields.io/badge/Tauri_v2-24C8DB?style=for-the-badge&logo=tauri&logoColor=white
-[Tauri-url]: https://v2.tauri.app/
-[React-badge]: https://img.shields.io/badge/React_19-20232A?style=for-the-badge&logo=react&logoColor=61DAFB
-[React-url]: https://react.dev/
-[TypeScript-badge]: https://img.shields.io/badge/TypeScript-3178C6?style=for-the-badge&logo=typescript&logoColor=white
-[TypeScript-url]: https://www.typescriptlang.org/
-[Tailwind-badge]: https://img.shields.io/badge/Tailwind_CSS-06B6D4?style=for-the-badge&logo=tailwindcss&logoColor=white
-[Tailwind-url]: https://tailwindcss.com/
+[egui-badge]: https://img.shields.io/badge/egui-0F172A?style=for-the-badge&logo=rust&logoColor=white
+[egui-url]: https://github.com/emilk/egui
 [FFmpeg-badge]: https://img.shields.io/badge/FFmpeg-007808?style=for-the-badge&logo=ffmpeg&logoColor=white
 [FFmpeg-url]: https://ffmpeg.org/

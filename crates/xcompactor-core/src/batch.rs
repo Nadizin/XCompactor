@@ -68,17 +68,18 @@ pub trait BatchCallbacks: Send + Sync + 'static {
     fn on_item_done(&self, result: JobResult);
 }
 
-fn build_output_path(
-    input_path: &Path,
-    new_ext: &str,
-    config: &CompressionConfig,
-) -> PathBuf {
+fn build_output_path(input_path: &Path, new_ext: &str, config: &CompressionConfig) -> PathBuf {
     let dir = config
         .output_dir
         .as_deref()
         .filter(|s| !s.trim().is_empty())
         .map(PathBuf::from)
-        .unwrap_or_else(|| input_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf());
+        .unwrap_or_else(|| {
+            input_path
+                .parent()
+                .unwrap_or_else(|| Path::new("."))
+                .to_path_buf()
+        });
 
     let _ = std::fs::create_dir_all(&dir);
     let stem = input_path
@@ -86,7 +87,11 @@ fn build_output_path(
         .and_then(|s| s.to_str())
         .unwrap_or("output");
 
-    let suffix = if config.overwrite { "" } else { &config.output_suffix };
+    let suffix = if config.overwrite {
+        ""
+    } else {
+        &config.output_suffix
+    };
     let mut candidate = dir.join(format!("{stem}{suffix}.{new_ext}"));
 
     if candidate == input_path && !config.overwrite {
@@ -113,7 +118,10 @@ fn build_temp_path(final_path: &Path, ext: &str) -> PathBuf {
         .file_stem()
         .and_then(|s| s.to_str())
         .unwrap_or("out");
-    parent.join(format!(".{name}.{}.xcompactor.tmp.{ext}", uuid::Uuid::new_v4().simple()))
+    parent.join(format!(
+        ".{name}.{}.xcompactor.tmp.{ext}",
+        uuid::Uuid::new_v4().simple()
+    ))
 }
 
 fn compute_savings(original: u64, compressed: u64) -> (i64, f64) {
@@ -148,10 +156,7 @@ fn format_mb(bytes: u64) -> String {
 
 fn limit_probe_path(output: &Path) -> PathBuf {
     let parent = output.parent().unwrap_or_else(|| Path::new("."));
-    let ext = output
-        .extension()
-        .and_then(|s| s.to_str())
-        .unwrap_or("tmp");
+    let ext = output.extension().and_then(|s| s.to_str()).unwrap_or("tmp");
     parent.join(format!(
         ".xcompactor_limit_{}.{}",
         uuid::Uuid::new_v4().simple(),
@@ -382,8 +387,16 @@ async fn process_single_item(
             .as_deref()
             .filter(|s| !s.trim().is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| input_path.parent().unwrap_or_else(|| Path::new(".")).to_path_buf());
-        let stem = input_path.file_stem().and_then(|s| s.to_str()).unwrap_or("extracted");
+            .unwrap_or_else(|| {
+                input_path
+                    .parent()
+                    .unwrap_or_else(|| Path::new("."))
+                    .to_path_buf()
+            });
+        let stem = input_path
+            .file_stem()
+            .and_then(|s| s.to_str())
+            .unwrap_or("extracted");
         let dest_dir = base_dir.join(format!("{stem}_extracted"));
         let ip = input_path.clone();
         let dd = dest_dir.clone();
@@ -432,13 +445,16 @@ async fn process_single_item(
             FileCategory::Audio => audio_output_extension(&input_path, &cfg.audio),
             FileCategory::Pdf => "pdf".to_string(),
             FileCategory::Document => {
-                if is_office_zip_extension(&input_ext) || input_ext == "svg" || input_ext == "json" {
+                if is_office_zip_extension(&input_ext) || input_ext == "svg" || input_ext == "json"
+                {
                     input_ext.clone()
                 } else {
                     cfg.archive.format.extension().to_string()
                 }
             }
-            FileCategory::Archive | FileCategory::Other => cfg.archive.format.extension().to_string(),
+            FileCategory::Archive | FileCategory::Other => {
+                cfg.archive.format.extension().to_string()
+            }
         }
     };
 
@@ -607,24 +623,20 @@ async fn process_single_item(
                 let tp = tmp_path.clone();
                 let iset = cfg.image.clone();
                 let limit = max_bytes;
-                tokio::task::spawn_blocking(move || {
-                    compress_image_limited(&ip, &tp, &iset, limit)
-                })
-                .await
-                .map_err(|e| CompactorError::Png(e.to_string()))
-                .and_then(|r| r)
+                tokio::task::spawn_blocking(move || compress_image_limited(&ip, &tp, &iset, limit))
+                    .await
+                    .map_err(|e| CompactorError::Png(e.to_string()))
+                    .and_then(|r| r)
             }
             FileCategory::Pdf => {
                 let ip = input_path.clone();
                 let tp = tmp_path.clone();
                 let pset = cfg.pdf.clone();
                 let limit = max_bytes;
-                tokio::task::spawn_blocking(move || {
-                    compress_pdf_limited(&ip, &tp, &pset, limit)
-                })
-                .await
-                .map_err(|e| CompactorError::Pdf(e.to_string()))
-                .and_then(|r| r)
+                tokio::task::spawn_blocking(move || compress_pdf_limited(&ip, &tp, &pset, limit))
+                    .await
+                    .map_err(|e| CompactorError::Pdf(e.to_string()))
+                    .and_then(|r| r)
             }
             FileCategory::Document => {
                 let ip = input_path.clone();
@@ -634,7 +646,8 @@ async fn process_single_item(
                 let ext_copy = input_ext.clone();
                 let limit = max_bytes;
                 tokio::task::spawn_blocking(move || {
-                    if is_office_zip_extension(&ext_copy) || ext_copy == "svg" || ext_copy == "json" {
+                    if is_office_zip_extension(&ext_copy) || ext_copy == "svg" || ext_copy == "json"
+                    {
                         compress_document_limited(&ip, &tp, &dset, limit)
                     } else {
                         compress_to_archive(&[ip], &tp, &aset)
@@ -666,7 +679,11 @@ async fn process_single_item(
                     None
                 }
             });
-            if cfg.keep_smaller_only && !format_changed && compressed_size >= original_size && original_size > 0 {
+            if cfg.keep_smaller_only
+                && !format_changed
+                && compressed_size >= original_size
+                && original_size > 0
+            {
                 let _ = std::fs::remove_file(&tmp_path);
                 return JobResult {
                     id: item.id,
@@ -794,10 +811,12 @@ pub async fn run_batch(
         let out_path = out_dir.join(format!("{bundle_name}.{ext}"));
         let out_path_clone = out_path.clone();
         let aset = config.archive.clone();
-        let res = tokio::task::spawn_blocking(move || compress_to_archive(&inputs, &out_path_clone, &aset))
-            .await
-            .map_err(|e| CompactorError::Archive(e.to_string()))
-            .and_then(|r| r);
+        let res = tokio::task::spawn_blocking(move || {
+            compress_to_archive(&inputs, &out_path_clone, &aset)
+        })
+        .await
+        .map_err(|e| CompactorError::Archive(e.to_string()))
+        .and_then(|r| r);
 
         let elapsed_ms = start.elapsed().as_millis() as u64;
         return match res {
@@ -805,7 +824,10 @@ pub async fn run_batch(
                 let comp = std::fs::metadata(&out_path).map(|m| m.len()).unwrap_or(0);
                 let (saved_bytes, saved_percent) = compute_savings(total_original, comp);
                 let r = JobResult {
-                    id: items.first().map(|i| i.id.clone()).unwrap_or_else(|| "bundle".to_string()),
+                    id: items
+                        .first()
+                        .map(|i| i.id.clone())
+                        .unwrap_or_else(|| "bundle".to_string()),
                     input_path: format!("{} arquivos", items.len()),
                     output_path: Some(out_path.to_string_lossy().to_string()),
                     status: JobStatus::Done,

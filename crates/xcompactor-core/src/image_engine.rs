@@ -136,7 +136,12 @@ fn encode_png8_quantized(img: &DynamicImage, settings: &ImageSettings) -> Result
     let quantized = image::RgbaImage::from_raw(w, h, pixels)
         .ok_or_else(|| CompactorError::Png("Failed to rebuild quantized image".to_string()))?;
     let raw = encode_png_raw(&DynamicImage::ImageRgba8(quantized))?;
-    optimize_png_bytes(&raw, settings.oxipng_level.min(6), settings.zopfli, settings.strip_metadata)
+    optimize_png_bytes(
+        &raw,
+        settings.oxipng_level.min(6),
+        settings.zopfli,
+        settings.strip_metadata,
+    )
 }
 
 pub fn encode_jpeg_bytes(
@@ -158,12 +163,22 @@ pub fn encode_jpeg_bytes(
     if matches!(img, DynamicImage::ImageLuma8(_)) {
         let gray = img.to_luma8();
         encoder
-            .encode(gray.as_raw(), gray.width() as u16, gray.height() as u16, JpegColorType::Luma)
+            .encode(
+                gray.as_raw(),
+                gray.width() as u16,
+                gray.height() as u16,
+                JpegColorType::Luma,
+            )
             .map_err(|e| CompactorError::Jpeg(e.to_string()))?;
     } else {
         let rgb = img.to_rgb8();
         encoder
-            .encode(rgb.as_raw(), rgb.width() as u16, rgb.height() as u16, JpegColorType::Rgb)
+            .encode(
+                rgb.as_raw(),
+                rgb.width() as u16,
+                rgb.height() as u16,
+                JpegColorType::Rgb,
+            )
             .map_err(|e| CompactorError::Jpeg(e.to_string()))?;
     }
     Ok(out)
@@ -210,13 +225,21 @@ pub fn compress_image(
         .unwrap_or_default();
 
     // Fast pure lossless PNG optimization without re-decoding if no transform requested
-    let no_transforms = matches!(settings.resize_mode, ImageResizeMode::None) && !settings.grayscale;
-    let target_is_same_png = matches!(settings.format, ImageOutputFormat::Same | ImageOutputFormat::Png)
-        && input_ext == "png";
+    let no_transforms =
+        matches!(settings.resize_mode, ImageResizeMode::None) && !settings.grayscale;
+    let target_is_same_png = matches!(
+        settings.format,
+        ImageOutputFormat::Same | ImageOutputFormat::Png
+    ) && input_ext == "png";
 
     if no_transforms && target_is_same_png && settings.lossless {
         let raw = std::fs::read(input_path)?;
-        let optimized = optimize_png_bytes(&raw, settings.oxipng_level, settings.zopfli, settings.strip_metadata)?;
+        let optimized = optimize_png_bytes(
+            &raw,
+            settings.oxipng_level,
+            settings.zopfli,
+            settings.strip_metadata,
+        )?;
         std::fs::write(output_path, optimized)?;
         return Ok(());
     }
@@ -249,15 +272,29 @@ pub fn compress_image(
         ImageOutputFormat::Png => {
             if settings.lossless {
                 let raw = encode_png_raw(&img)?;
-                optimize_png_bytes(&raw, settings.oxipng_level, settings.zopfli, settings.strip_metadata)?
+                optimize_png_bytes(
+                    &raw,
+                    settings.oxipng_level,
+                    settings.zopfli,
+                    settings.strip_metadata,
+                )?
             } else {
                 encode_png8_quantized(&img, settings)?
             }
         }
         ImageOutputFormat::Png8 => encode_png8_quantized(&img, settings)?,
         ImageOutputFormat::Jpeg => {
-            let q = if settings.lossless { 98 } else { settings.quality };
-            encode_jpeg_bytes(&img, q, settings.progressive_jpeg, settings.chroma_subsampling)?
+            let q = if settings.lossless {
+                98
+            } else {
+                settings.quality
+            };
+            encode_jpeg_bytes(
+                &img,
+                q,
+                settings.progressive_jpeg,
+                settings.chroma_subsampling,
+            )?
         }
         ImageOutputFormat::Webp => {
             if settings.lossless {
@@ -274,7 +311,11 @@ pub fn compress_image(
             }
         }
         ImageOutputFormat::Avif => {
-            let q = if settings.lossless { 95 } else { settings.quality };
+            let q = if settings.lossless {
+                95
+            } else {
+                settings.quality
+            };
             encode_avif_bytes(&img, q, settings.avif_speed)?
         }
         ImageOutputFormat::Bmp => {
