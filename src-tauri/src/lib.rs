@@ -159,9 +159,18 @@ async fn extract_archives(
 
 #[tauri::command]
 fn reveal_in_folder(app: AppHandle, path: String) -> Result<(), String> {
-    app.opener()
-        .reveal_item_in_dir(Path::new(&path))
-        .map_err(|e| e.to_string())
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    {
+        app.opener()
+            .reveal_item_in_dir(Path::new(&path))
+            .map_err(|e| e.to_string())
+    }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        app.opener()
+            .open_path(path, None::<&str>)
+            .map_err(|e| e.to_string())
+    }
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
