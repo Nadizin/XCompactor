@@ -6,6 +6,7 @@ import {
   FileCode2,
   FileText,
   Film,
+  Gauge,
   Image as ImageIcon,
   Music,
   SlidersHorizontal,
@@ -54,7 +55,7 @@ const CAT_TABS: {
   { id: "archive", icon: <Archive className="h-3.5 w-3.5 shrink-0" />, labelKey: "archive" },
 ];
 
-const TARGET_SIZE_PRESETS = [
+const SIZE_LIMIT_PRESETS = [
   { mb: 8, label: "8 MB Discord" },
   { mb: 10, label: "10 MB" },
   { mb: 16, label: "16 MB WhatsApp" },
@@ -153,6 +154,89 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
         })}
       </div>
 
+      {/* Global max file size limit: a parameter, not a separate mode/tab */}
+      <div
+        className={`rounded-lg border p-3 transition-colors ${
+          config.size_limit_enabled
+            ? "border-[var(--accent-border)] bg-[var(--accent-soft)]"
+            : "border-[var(--border-subtle)] bg-[var(--surface-raised)]"
+        }`}
+      >
+        <div className="flex items-start justify-between gap-3">
+          <label
+            htmlFor={`${uid}-size-limit`}
+            className="flex cursor-pointer select-none items-start gap-2"
+          >
+            <input
+              id={`${uid}-size-limit`}
+              type="checkbox"
+              checked={config.size_limit_enabled}
+              onChange={(e) =>
+                patch((c) => ({ ...c, size_limit_enabled: e.target.checked }))
+              }
+              className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--accent)]"
+            />
+            <span>
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-[var(--fg)]">
+                <Gauge className="h-3.5 w-3.5 text-[var(--accent)]" />
+                {t.maxSizeTitle}
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-[var(--fg-subtle)]">
+                {t.maxSizeHint}
+              </span>
+            </span>
+          </label>
+        </div>
+
+        {config.size_limit_enabled && (
+          <div className="mt-3 space-y-2">
+            <div className="relative">
+              <input
+                id={`${uid}-max-size`}
+                type="number"
+                min={0.1}
+                step={0.5}
+                inputMode="decimal"
+                aria-label={`${t.maxSizeTitle} (${t.maxSizeUnit})`}
+                className={`${selectCls} pr-12 font-mono tabular-nums`}
+                value={config.max_size_mb}
+                onChange={(e) =>
+                  patch((c) => ({
+                    ...c,
+                    max_size_mb: Math.max(0.1, Number(e.target.value) || 1),
+                  }))
+                }
+              />
+              <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs font-medium text-[var(--fg-subtle)]">
+                {t.maxSizeUnit}
+              </span>
+            </div>
+            <div className="flex flex-wrap gap-1.5">
+              {SIZE_LIMIT_PRESETS.map((p) => (
+                <button
+                  key={p.mb}
+                  type="button"
+                  onClick={() =>
+                    patch((c) => ({
+                      ...c,
+                      size_limit_enabled: true,
+                      max_size_mb: p.mb,
+                    }))
+                  }
+                  className={`rounded-md border px-2.5 py-1.5 font-mono text-xs font-medium transition-colors ${
+                    config.max_size_mb === p.mb
+                      ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
+                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
+                  }`}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+
       {/* Category controls */}
       <div className={compact ? "space-y-3" : "space-y-4"}>
         {activeCategory === "video" && (
@@ -225,9 +309,6 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
                   }
                 >
                   <option value="crf">{lang === "pt" ? "Qualidade (CRF)" : "Quality (CRF)"}</option>
-                  <option value="target_size_mb">
-                    {lang === "pt" ? "Tamanho alvo (MB)" : "Target size (MB)"}
-                  </option>
                   <option value="bitrate_kbps">Bitrate (kbps)</option>
                   <option value="lossless">{lang === "pt" ? "Sem perda" : "Lossless"}</option>
                 </select>
@@ -284,57 +365,6 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
                   }
                   className="w-full"
                 />
-              </div>
-            )}
-
-            {config.video.rate_mode === "target_size_mb" && (
-              <div className="space-y-2">
-                <label htmlFor={`${uid}-v-target`} className={labelCls}>
-                  {lang === "pt" ? "Limite em MB" : "Target MB"}
-                </label>
-                <input
-                  id={`${uid}-v-target`}
-                  type="number"
-                  min={0.5}
-                  step={0.5}
-                  className={`${selectCls} font-mono tabular-nums`}
-                  value={config.video.target_size_mb}
-                  onChange={(e) =>
-                    patch((c) => ({
-                      ...c,
-                      video: {
-                        ...c.video,
-                        target_size_mb: Math.max(0.2, Number(e.target.value) || 8),
-                      },
-                    }))
-                  }
-                />
-                <div className="flex flex-wrap gap-1.5">
-                  {TARGET_SIZE_PRESETS.map((p) => (
-                    <button
-                      key={p.mb}
-                      type="button"
-                      onClick={() =>
-                        patch((c) => ({
-                          ...c,
-                          video: {
-                            ...c.video,
-                            rate_mode: "target_size_mb",
-                            target_size_mb: p.mb,
-                            two_pass: true,
-                          },
-                        }))
-                      }
-                      className={`rounded-md border px-2.5 py-1.5 font-mono text-xs font-medium transition-colors ${
-                        config.video.target_size_mb === p.mb
-                          ? "border-[var(--accent-border)] bg-[var(--accent-soft)] text-[var(--accent)]"
-                          : "border-[var(--border)] bg-[var(--surface-raised)] text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                      }`}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
               </div>
             )}
 
@@ -1323,6 +1353,18 @@ export const ConfigPanel: React.FC<ConfigPanelProps> = ({
               </dd>
             </div>
           )}
+          <div className="flex justify-between gap-2">
+            <dt className="text-[var(--fg-subtle)]">{lang === "pt" ? "Limite" : "Size cap"}</dt>
+            <dd
+              className={`font-mono tabular-nums ${
+                config.size_limit_enabled ? "text-[var(--accent)]" : "text-[var(--fg-muted)]"
+              }`}
+            >
+              {config.size_limit_enabled
+                ? `≤ ${config.max_size_mb} ${t.maxSizeUnit}`
+                : t.maxSizeOff}
+            </dd>
+          </div>
           <div className="flex justify-between gap-2">
             <dt className="text-[var(--fg-subtle)]">{t.suffixLabel}</dt>
             <dd className="font-mono text-[var(--fg)]">

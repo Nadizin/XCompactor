@@ -210,6 +210,12 @@ export const QueueCard: React.FC<QueueCardProps> = ({
                   <CheckCircle2 className="h-3.5 w-3.5" />
                   {t.done}
                 </span>
+                {item.message && (
+                  <span className="flex items-center gap-1 text-[11px] text-[var(--fg-muted)]">
+                    <AlertCircle className="h-3 w-3" />
+                    {item.message}
+                  </span>
+                )}
                 {item.output_path && !item.download_url && (
                   <button
                     type="button"

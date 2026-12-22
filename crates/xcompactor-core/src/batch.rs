@@ -2,7 +2,9 @@ use crate::archive_engine::{compress_to_archive, extract_archive};
 use crate::detect::{detect_category, is_office_zip_extension};
 use crate::document_engine::compress_document;
 use crate::error::{CompactorError, Result};
-use crate::ffmpeg::{audio_output_extension, compress_audio, compress_video, video_output_extension};
+use crate::ffmpeg::{
+    audio_output_extension, compress_audio, compress_video, probe_media, video_output_extension,
+};
 use crate::image_engine::{compress_image, image_output_extension};
 use crate::pdf_engine::compress_pdf;
 use crate::types::*;
@@ -124,6 +126,188 @@ fn compute_savings(original: u64, compressed: u64) -> (i64, f64) {
     (saved_bytes, (saved_percent * 10.0).round() / 10.0)
 }
 
+fn size_limit_bytes(enabled: bool, max_size_mb: f64) -> Option<u64> {
+    if !enabled || !max_size_mb.is_finite() || max_size_mb <= 0.0 {
+        return None;
+    }
+    Some((max_size_mb.max(0.05) * 1024.0 * 1024.0) as u64)
+}
+
+fn file_len(path: &Path) -> u64 {
+    std::fs::metadata(path).map(|m| m.len()).unwrap_or(0)
+}
+
+fn format_mb(bytes: u64) -> String {
+    let mb = bytes as f64 / (1024.0 * 1024.0);
+    if (mb - mb.round()).abs() < 0.005 {
+        format!("{mb:.0} MB")
+    } else {
+        format!("{mb:.1} MB")
+    }
+}
+
+fn limit_probe_path(output: &Path) -> PathBuf {
+    let parent = output.parent().unwrap_or_else(|| Path::new("."));
+    let ext = output
+        .extension()
+        .and_then(|s| s.to_str())
+        .unwrap_or("tmp");
+    parent.join(format!(
+        ".xcompactor_limit_{}.{}",
+        uuid::Uuid::new_v4().simple(),
+        ext
+    ))
+}
+
+fn compress_image_limited(
+    input: &Path,
+    output: &Path,
+    settings: &ImageSettings,
+    max_bytes: Option<u64>,
+) -> Result<()> {
+    compress_image(input, output, settings)?;
+    let Some(limit) = max_bytes else {
+        return Ok(());
+    };
+    if file_len(output) <= limit {
+        return Ok(());
+    }
+
+    let mut attempts: Vec<ImageSettings> = Vec::new();
+    if !settings.lossless {
+        for q in [70u8, 55, 42, 32, 22, 14] {
+            if q < settings.quality {
+                let mut s = settings.clone();
+                s.quality = q;
+                attempts.push(s);
+            }
+        }
+    }
+    for pct in [80u8, 65, 50, 38, 28, 20, 12] {
+        let mut s = settings.clone();
+        s.resize_mode = ImageResizeMode::Percentage;
+        s.scale_percent = pct;
+        if !s.lossless {
+            let base_q = attempts.last().map(|a| a.quality).unwrap_or(s.quality);
+            s.quality = s.quality.min(base_q.min(40));
+        }
+        attempts.push(s);
+    }
+    let out_ext = image_output_extension(input, settings);
+    if settings.lossless && matches!(out_ext.as_str(), "jpg" | "jpeg" | "webp" | "avif") {
+        for (q, pct) in [(45u8, 80u8), (30, 60), (20, 45), (12, 30), (8, 18)] {
+            let mut s = settings.clone();
+            s.lossless = false;
+            s.quality = q;
+            s.resize_mode = ImageResizeMode::Percentage;
+            s.scale_percent = pct;
+            attempts.push(s);
+        }
+    }
+
+    let probe = limit_probe_path(output);
+    for attempt in &attempts {
+        let _ = std::fs::remove_file(&probe);
+        if compress_image(input, &probe, attempt).is_ok() && file_len(&probe) > 0 {
+            let _ = std::fs::remove_file(output);
+            let moved = std::fs::rename(&probe, output).is_ok();
+            if !moved {
+                let _ = std::fs::copy(&probe, output);
+                let _ = std::fs::remove_file(&probe);
+            }
+        }
+        if file_len(output) <= limit {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
+fn compress_pdf_limited(
+    input: &Path,
+    output: &Path,
+    settings: &PdfSettings,
+    max_bytes: Option<u64>,
+) -> Result<()> {
+    compress_pdf(input, output, settings)?;
+    let Some(limit) = max_bytes else {
+        return Ok(());
+    };
+    if file_len(output) <= limit {
+        return Ok(());
+    }
+
+    let attempts = [
+        (48u8, 1100u32, false),
+        (36, 900, false),
+        (28, 750, true),
+        (20, 600, true),
+        (14, 480, true),
+    ];
+    let probe = limit_probe_path(output);
+    for (quality, dim, gray) in attempts {
+        let mut s = settings.clone();
+        s.mode = PdfMode::Custom;
+        s.image_quality = quality;
+        s.max_image_dimension = dim;
+        s.grayscale = settings.grayscale || gray;
+        s.recompress_streams = true;
+        let _ = std::fs::remove_file(&probe);
+        if compress_pdf(input, &probe, &s).is_ok() && file_len(&probe) > 0 {
+            let _ = std::fs::remove_file(output);
+            let moved = std::fs::rename(&probe, output).is_ok();
+            if !moved {
+                let _ = std::fs::copy(&probe, output);
+                let _ = std::fs::remove_file(&probe);
+            }
+        }
+        if file_len(output) <= limit {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
+fn compress_document_limited(
+    input: &Path,
+    output: &Path,
+    settings: &DocumentSettings,
+    max_bytes: Option<u64>,
+) -> Result<()> {
+    compress_document(input, output, settings)?;
+    let Some(limit) = max_bytes else {
+        return Ok(());
+    };
+    if file_len(output) <= limit || !settings.recompress_office_media {
+        return Ok(());
+    }
+
+    let attempts = [(55u8, 1200u32), (40, 960), (28, 720), (18, 520)];
+    let probe = limit_probe_path(output);
+    for (quality, dim) in attempts {
+        let mut s = settings.clone();
+        s.image_quality = quality;
+        s.max_image_dimension = dim;
+        s.zip_level = 9;
+        let _ = std::fs::remove_file(&probe);
+        if compress_document(input, &probe, &s).is_ok() && file_len(&probe) > 0 {
+            let _ = std::fs::remove_file(output);
+            let moved = std::fs::rename(&probe, output).is_ok();
+            if !moved {
+                let _ = std::fs::copy(&probe, output);
+                let _ = std::fs::remove_file(&probe);
+            }
+        }
+        if file_len(output) <= limit {
+            break;
+        }
+    }
+    let _ = std::fs::remove_file(&probe);
+    Ok(())
+}
+
 async fn process_single_item(
     item: BatchItemInput,
     base_config: CompressionConfig,
@@ -131,7 +315,7 @@ async fn process_single_item(
     callbacks: Arc<dyn BatchCallbacks>,
 ) -> JobResult {
     let start = Instant::now();
-    let cfg = item.override_config.unwrap_or(base_config);
+    let mut cfg = item.override_config.unwrap_or(base_config);
     let input_path = PathBuf::from(&item.path);
 
     let original_size = std::fs::metadata(&input_path).map(|m| m.len()).unwrap_or(0);
@@ -173,6 +357,15 @@ async fn process_single_item(
         .map(|s| s.to_ascii_lowercase())
         .unwrap_or_default();
     let category = detect_category(&input_path);
+    let max_bytes = size_limit_bytes(cfg.size_limit_enabled, cfg.max_size_mb);
+
+    // A hard size cap on lossless audio formats only works with a lossy codec.
+    if max_bytes.is_some() && category == FileCategory::Audio {
+        let ext = audio_output_extension(&input_path, &cfg.audio);
+        if matches!(ext.as_str(), "flac" | "wav") {
+            cfg.audio.format = AudioOutputFormat::Opus;
+        }
+    }
 
     // Extract mode for archives
     if cfg.archive.extract_mode && category == FileCategory::Archive {
@@ -262,8 +455,6 @@ async fn process_single_item(
         eta_secs: None,
     });
 
-    let item_id_prog = item.id.clone();
-    let cb_prog = Arc::clone(&callbacks);
     let result: Result<()> = if cfg.force_archive_all {
         let ip = input_path.clone();
         let tp = tmp_path.clone();
@@ -275,48 +466,165 @@ async fn process_single_item(
     } else {
         match category {
             FileCategory::Video => {
-                compress_video(&input_path, &tmp_path, &cfg.video, cancel_rx.clone(), move |pct, stage, speed, eta| {
-                    cb_prog.on_progress(JobProgress {
-                        id: item_id_prog.clone(),
-                        status: JobStatus::Running,
-                        percent: pct,
-                        stage,
-                        speed,
-                        eta_secs: eta,
-                    });
-                })
-                .await
+                let mut video_cfg = cfg.video.clone();
+                if let Some(limit) = max_bytes {
+                    let limit_mb = limit as f64 / (1024.0 * 1024.0);
+                    if matches!(video_cfg.rate_mode, VideoRateMode::TargetSizeMb)
+                        && video_cfg.target_size_mb > limit_mb
+                    {
+                        video_cfg.target_size_mb = limit_mb;
+                    }
+                }
+
+                let cb_first = Arc::clone(&callbacks);
+                let id_first = item.id.clone();
+                let first = compress_video(
+                    &input_path,
+                    &tmp_path,
+                    &video_cfg,
+                    cancel_rx.clone(),
+                    move |pct, stage, speed, eta| {
+                        cb_first.on_progress(JobProgress {
+                            id: id_first.clone(),
+                            status: JobStatus::Running,
+                            percent: pct,
+                            stage,
+                            speed,
+                            eta_secs: eta,
+                        });
+                    },
+                )
+                .await;
+
+                match first {
+                    Ok(()) => {
+                        if let Some(limit) = max_bytes {
+                            if file_len(&tmp_path) > limit && target_ext != "gif" {
+                                let _ = std::fs::remove_file(&tmp_path);
+                                let limit_mb = limit as f64 / (1024.0 * 1024.0);
+                                let mut fallback = video_cfg.clone();
+                                fallback.rate_mode = VideoRateMode::TargetSizeMb;
+                                fallback.target_size_mb = limit_mb;
+                                fallback.two_pass = true;
+                                if matches!(fallback.codec, VideoCodec::Copy | VideoCodec::Gif) {
+                                    fallback.codec = VideoCodec::Auto;
+                                }
+                                let cb_retry = Arc::clone(&callbacks);
+                                let id_retry = item.id.clone();
+                                compress_video(
+                                    &input_path,
+                                    &tmp_path,
+                                    &fallback,
+                                    cancel_rx.clone(),
+                                    move |pct, stage, speed, eta| {
+                                        cb_retry.on_progress(JobProgress {
+                                            id: id_retry.clone(),
+                                            status: JobStatus::Running,
+                                            percent: pct,
+                                            stage,
+                                            speed,
+                                            eta_secs: eta,
+                                        });
+                                    },
+                                )
+                                .await
+                            } else {
+                                Ok(())
+                            }
+                        } else {
+                            Ok(())
+                        }
+                    }
+                    Err(e) => Err(e),
+                }
             }
             FileCategory::Audio => {
-                compress_audio(&input_path, &tmp_path, &cfg.audio, cancel_rx.clone(), move |pct, stage, speed, eta| {
-                    cb_prog.on_progress(JobProgress {
-                        id: item_id_prog.clone(),
-                        status: JobStatus::Running,
-                        percent: pct,
-                        stage,
-                        speed,
-                        eta_secs: eta,
-                    });
-                })
-                .await
+                let mut audio_cfg = cfg.audio.clone();
+                if let Some(limit) = max_bytes {
+                    if let Ok(info) = probe_media(&input_path) {
+                        if let Some(dur) = info.duration_secs.filter(|d| *d > 0.1) {
+                            let target_kbps =
+                                ((limit as f64 * 8.0 * 0.92) / dur / 1000.0).floor() as u32;
+                            audio_cfg.bitrate_kbps =
+                                audio_cfg.bitrate_kbps.min(target_kbps.max(16));
+                        }
+                    }
+                }
+
+                let mut audio_result: Result<()> = Ok(());
+                for attempt in 0..3 {
+                    let _ = std::fs::remove_file(&tmp_path);
+                    let cb_audio = Arc::clone(&callbacks);
+                    let id_audio = item.id.clone();
+                    let res = compress_audio(
+                        &input_path,
+                        &tmp_path,
+                        &audio_cfg,
+                        cancel_rx.clone(),
+                        move |pct, stage, speed, eta| {
+                            cb_audio.on_progress(JobProgress {
+                                id: id_audio.clone(),
+                                status: JobStatus::Running,
+                                percent: pct,
+                                stage,
+                                speed,
+                                eta_secs: eta,
+                            });
+                        },
+                    )
+                    .await;
+                    if let Err(e) = res {
+                        audio_result = Err(e);
+                        break;
+                    }
+                    let Some(limit) = max_bytes else {
+                        audio_result = Ok(());
+                        break;
+                    };
+                    let produced = file_len(&tmp_path);
+                    if produced <= limit {
+                        audio_result = Ok(());
+                        break;
+                    }
+                    if attempt < 2 {
+                        let next = ((audio_cfg.bitrate_kbps as f64
+                            * (limit as f64 / produced.max(1) as f64)
+                            * 0.9)
+                            .floor() as u32)
+                            .max(12);
+                        if next < audio_cfg.bitrate_kbps {
+                            audio_cfg.bitrate_kbps = next;
+                            continue;
+                        }
+                    }
+                    audio_result = Ok(());
+                    break;
+                }
+                audio_result
             }
             FileCategory::Image => {
                 let ip = input_path.clone();
                 let tp = tmp_path.clone();
                 let iset = cfg.image.clone();
-                tokio::task::spawn_blocking(move || compress_image(&ip, &tp, &iset))
-                    .await
-                    .map_err(|e| CompactorError::Png(e.to_string()))
-                    .and_then(|r| r)
+                let limit = max_bytes;
+                tokio::task::spawn_blocking(move || {
+                    compress_image_limited(&ip, &tp, &iset, limit)
+                })
+                .await
+                .map_err(|e| CompactorError::Png(e.to_string()))
+                .and_then(|r| r)
             }
             FileCategory::Pdf => {
                 let ip = input_path.clone();
                 let tp = tmp_path.clone();
                 let pset = cfg.pdf.clone();
-                tokio::task::spawn_blocking(move || compress_pdf(&ip, &tp, &pset))
-                    .await
-                    .map_err(|e| CompactorError::Pdf(e.to_string()))
-                    .and_then(|r| r)
+                let limit = max_bytes;
+                tokio::task::spawn_blocking(move || {
+                    compress_pdf_limited(&ip, &tp, &pset, limit)
+                })
+                .await
+                .map_err(|e| CompactorError::Pdf(e.to_string()))
+                .and_then(|r| r)
             }
             FileCategory::Document => {
                 let ip = input_path.clone();
@@ -324,9 +632,10 @@ async fn process_single_item(
                 let dset = cfg.document.clone();
                 let aset = cfg.archive.clone();
                 let ext_copy = input_ext.clone();
+                let limit = max_bytes;
                 tokio::task::spawn_blocking(move || {
                     if is_office_zip_extension(&ext_copy) || ext_copy == "svg" || ext_copy == "json" {
-                        compress_document(&ip, &tp, &dset)
+                        compress_document_limited(&ip, &tp, &dset, limit)
                     } else {
                         compress_to_archive(&[ip], &tp, &aset)
                     }
@@ -350,6 +659,13 @@ async fn process_single_item(
     match result {
         Ok(()) => {
             let compressed_size = std::fs::metadata(&tmp_path).map(|m| m.len()).unwrap_or(0);
+            let limit_note = max_bytes.and_then(|limit| {
+                if compressed_size > limit {
+                    Some(format!("Acima do limite de {}", format_mb(limit)))
+                } else {
+                    None
+                }
+            });
             if cfg.keep_smaller_only && !format_changed && compressed_size >= original_size && original_size > 0 {
                 let _ = std::fs::remove_file(&tmp_path);
                 return JobResult {
@@ -402,7 +718,7 @@ async fn process_single_item(
                 saved_bytes,
                 saved_percent,
                 elapsed_ms: start.elapsed().as_millis() as u64,
-                message: None,
+                message: limit_note,
                 error: None,
             }
         }

@@ -13,7 +13,6 @@ export type CompressionPreset =
   | "balanced"
   | "high_compression"
   | "extreme"
-  | "target_size"
   | "custom";
 
 export type VideoContainer = "same" | "mp4" | "mkv" | "webm" | "mov" | "gif" | "avi";
@@ -165,6 +164,8 @@ export interface CompressionConfig {
   output_dir: string | null;
   concurrency: number;
   force_archive_all: boolean;
+  size_limit_enabled: boolean;
+  max_size_mb: number;
 }
 
 export interface MediaProbeInfo {

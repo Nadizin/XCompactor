@@ -286,7 +286,7 @@ pub fn config_for_preset(preset: CompressionPreset) -> CompressionConfig {
                 container: VideoContainer::Mp4,
                 codec: VideoCodec::H264,
                 hw_accel: HwAccel::Auto,
-                rate_mode: VideoRateMode::TargetSizeMb,
+                rate_mode: VideoRateMode::Crf,
                 crf: 26,
                 target_size_mb: 10.0,
                 speed_preset: VideoSpeedPreset::Medium,
@@ -297,7 +297,7 @@ pub fn config_for_preset(preset: CompressionPreset) -> CompressionConfig {
                 audio_bitrate_kbps: 96,
                 strip_metadata: true,
                 faststart: true,
-                two_pass: true,
+                two_pass: false,
                 ..VideoSettings::default()
             },
             image: ImageSettings {
@@ -307,6 +307,8 @@ pub fn config_for_preset(preset: CompressionPreset) -> CompressionConfig {
                 ..ImageSettings::default()
             },
             keep_smaller_only: false,
+            size_limit_enabled: true,
+            max_size_mb: 10.0,
             ..CompressionConfig::default()
         },
 

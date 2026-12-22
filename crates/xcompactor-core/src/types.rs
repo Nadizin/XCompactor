@@ -539,6 +539,8 @@ pub struct CompressionConfig {
     pub output_dir: Option<String>,
     pub concurrency: usize,
     pub force_archive_all: bool,
+    pub size_limit_enabled: bool,
+    pub max_size_mb: f64,
 }
 
 impl Default for CompressionConfig {
@@ -558,6 +560,8 @@ impl Default for CompressionConfig {
             output_dir: None,
             concurrency: 0,
             force_archive_all: false,
+            size_limit_enabled: false,
+            max_size_mb: 10.0,
         }
     }
 }

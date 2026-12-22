@@ -97,6 +97,8 @@ export function defaultConfig(): CompressionConfig {
     output_dir: null,
     concurrency: 0,
     force_archive_all: false,
+    size_limit_enabled: false,
+    max_size_mb: 10,
   };
 }
 
@@ -110,6 +112,8 @@ export function presetToConfig(
   base.concurrency = current.concurrency;
   base.overwrite = current.overwrite;
   base.force_archive_all = current.force_archive_all;
+  base.size_limit_enabled = current.size_limit_enabled;
+  base.max_size_mb = current.max_size_mb;
   base.preset = preset;
 
   if (preset === "lossless") {
@@ -235,18 +239,6 @@ export function presetToConfig(
     };
     base.document = { ...base.document, image_quality: 35, max_image_dimension: 960 };
     base.archive = { ...base.archive, format: "sevenz", level: 9 };
-  } else if (preset === "target_size") {
-    base.video = {
-      ...base.video,
-      container: "mp4",
-      codec: "h264",
-      rate_mode: "target_size_mb",
-      target_size_mb: 10,
-      resolution: "720p",
-      audio_bitrate_kbps: 96,
-      two_pass: true,
-    };
-    base.keep_smaller_only = false;
   } else if (preset === "custom") {
     return { ...current, preset: "custom" };
   }
@@ -279,7 +271,6 @@ export const COPY = {
       balanced: { name: "Equilibrado", desc: "Uso geral" },
       high_compression: { name: "Alta", desc: "Bem menor" },
       extreme: { name: "Agressivo", desc: "Redução máxima" },
-      target_size: { name: "Tamanho alvo", desc: "Limite em MB" },
       custom: { name: "Manual", desc: "Por parâmetro" },
     },
     tabs: {
@@ -346,6 +337,12 @@ export const COPY = {
     ofOriginal: (pct: number) => `${pct}% do original`,
     activeSummary: "Resumo atual",
     crfScaleHint: "0 sem perda / 51 menor arquivo",
+    maxSizeTitle: "Limite máximo de tamanho",
+    maxSizeHint: "Se o arquivo passar do limite, o XCompactor reencoda automaticamente para caber.",
+    maxSizeUnit: "MB",
+    maxSizeOff: "Sem limite",
+    maxSizeApplied: "Limite aplicado",
+    maxSizeNotReached: "Não foi possível ficar dentro do limite",
     engineWeb: "Canvas Web",
     engineRust: "Motor Rust",
     engineFfmpeg: "FFmpeg",
@@ -375,7 +372,6 @@ export const COPY = {
       balanced: { name: "Balanced", desc: "General use" },
       high_compression: { name: "High", desc: "Much smaller" },
       extreme: { name: "Aggressive", desc: "Max reduction" },
-      target_size: { name: "Target size", desc: "MB cap" },
       custom: { name: "Custom", desc: "Per parameter" },
     },
     tabs: {
@@ -442,6 +438,12 @@ export const COPY = {
     ofOriginal: (pct: number) => `${pct}% of original`,
     activeSummary: "Active config",
     crfScaleHint: "0 lossless / 51 smallest",
+    maxSizeTitle: "Max file size limit",
+    maxSizeHint: "If the output exceeds the limit, XCompactor re-encodes it automatically to fit.",
+    maxSizeUnit: "MB",
+    maxSizeOff: "No limit",
+    maxSizeApplied: "Limit applied",
+    maxSizeNotReached: "Could not fit within the limit",
     engineWeb: "Web Canvas",
     engineRust: "Rust Core",
     engineFfmpeg: "FFmpeg",

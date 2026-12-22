@@ -60,7 +60,6 @@ const PRESET_LIST: CompressionPreset[] = [
   "balanced",
   "high_compression",
   "extreme",
-  "target_size",
   "custom",
 ];
 
@@ -583,7 +582,7 @@ export function App() {
 
       <div className="flex items-center justify-between border-t border-[var(--border-subtle)] pt-3">
         <span className="font-mono text-xs text-[var(--fg-subtle)]">
-          XCompactor v1.1.0 · @Nadizin
+          XCompactor v1.2.0 · @Nadizin
         </span>
         <div className="flex items-center gap-2">
           <button
@@ -860,7 +859,7 @@ export function App() {
               <div className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--surface)] divide-y divide-[var(--border-subtle)]">
                 {filteredQueue.map((item) => {
                   const effectiveCfg = item.override_config ?? config;
-                  const targetHint = effectiveCfg.force_archive_all
+                  const baseHint = effectiveCfg.force_archive_all
                     ? effectiveCfg.archive.format
                     : item.category === "video"
                       ? effectiveCfg.video.codec
@@ -873,6 +872,9 @@ export function App() {
                             : item.category === "archive" || item.category === "other"
                               ? effectiveCfg.archive.format
                               : undefined;
+                  const targetHint = effectiveCfg.size_limit_enabled
+                    ? `${baseHint ? `${baseHint} · ` : ""}≤ ${effectiveCfg.max_size_mb} MB`
+                    : baseHint;
                   return (
                     <QueueCard
                       key={item.id}

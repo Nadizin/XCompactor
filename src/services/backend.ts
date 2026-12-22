@@ -304,23 +304,47 @@ async function compressImageInBrowser(
     h = Math.max(1, Math.round(h * ratio));
   }
 
-  const canvas = document.createElement("canvas");
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext("2d")!;
-  if (config.image.grayscale) {
-    ctx.filter = "grayscale(100%)";
-  }
-  ctx.drawImage(bitmap, 0, 0, w, h);
-
   const fmt = config.image.format === "jpeg" ? "image/jpeg" : config.image.format === "png" ? "image/png" : "image/webp";
   const ext = fmt === "image/jpeg" ? "jpg" : fmt === "image/png" ? "png" : "webp";
-  const q = config.image.lossless ? 1 : Math.max(0.05, Math.min(1, config.image.quality / 100));
+  const baseQuality = config.image.lossless
+    ? 1
+    : Math.max(0.05, Math.min(1, config.image.quality / 100));
+  const maxBytes = config.size_limit_enabled
+    ? Math.max(0.05, config.max_size_mb) * 1024 * 1024
+    : null;
 
-  const blob = await new Promise<Blob>((resolve, reject) => {
-    canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Canvas encode failed"))), fmt, q);
-  });
+  const attempts = maxBytes
+    ? [
+        { q: baseQuality, scale: 1 },
+        { q: baseQuality * 0.78, scale: 1 },
+        { q: baseQuality * 0.58, scale: 1 },
+        { q: baseQuality * 0.4, scale: 1 },
+        { q: baseQuality * 0.3, scale: 0.75 },
+        { q: baseQuality * 0.22, scale: 0.55 },
+        { q: 0.12, scale: 0.4 },
+        { q: 0.08, scale: 0.25 },
+      ]
+    : [{ q: baseQuality, scale: 1 }];
+
+  let blob: Blob | null = null;
+  for (const attempt of attempts) {
+    const cw = Math.max(1, Math.round(w * attempt.scale));
+    const ch = Math.max(1, Math.round(h * attempt.scale));
+    const canvas = document.createElement("canvas");
+    canvas.width = cw;
+    canvas.height = ch;
+    const ctx = canvas.getContext("2d")!;
+    if (config.image.grayscale) {
+      ctx.filter = "grayscale(100%)";
+    }
+    ctx.drawImage(bitmap, 0, 0, cw, ch);
+    const q = Math.max(0.05, Math.min(1, attempt.q));
+    blob = await new Promise<Blob>((resolve, reject) => {
+      canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Canvas encode failed"))), fmt, q);
+    });
+    if (!maxBytes || blob.size <= maxBytes) break;
+  }
 
   const stem = file.name.replace(/\.[^.]+$/, "");
-  return { blob, filename: `${stem}${config.output_suffix}.${ext}` };
+  return { blob: blob!, filename: `${stem}${config.output_suffix}.${ext}` };
 }

@@ -58,15 +58,15 @@
 
 O XCompactor junta em um único aplicativo a compressão de arquivos de mídia e documentos que normalmente exige várias ferramentas separadas. O motor de processamento foi escrito em Rust e roda em paralelo para lidar com filas grandes sem travar a interface.
 
-Na prática, ele cobre compressão sem perda, visualmente intacta, equilibrada, alta, agressiva e por tamanho alvo em MB. Cada categoria tem controles diretos para quem quer apenas escolher um modo e clicar em compactar, além de um painel de controles avançados para mexer em codec, CRF, resolução, FPS, aceleração de GPU, subsampling, nível de quantização ou algoritmo de empacotamento.
+Na prática, ele cobre compressão sem perda, visualmente intacta, equilibrada, alta e agressiva. Cada categoria tem controles diretos para quem quer apenas escolher um modo e clicar em compactar, além de um painel de controles avançados para mexer em codec, CRF, resolução, FPS, aceleração de GPU, subsampling, nível de quantização ou algoritmo de empacotamento. O limite máximo de tamanho deixou de ser um modo separado: agora é um parâmetro global opcional dentro do painel de configuração, com caixa de seleção, campo em MB e atalhos rápidos (8 MB Discord, 16 MB WhatsApp, 25 MB e-mail, 50 MB ou valor livre).
 
 Formatos atendidos pelo motor atual:
 
-- Vídeos em MP4, MKV, WebM, MOV, AVI e GIF com codecs H.264, H.265, AV1, VP9 ou cópia direta de fluxo (remux). Aceita NVENC, AMF, QSV e VAAPI quando disponíveis no FFmpeg do sistema, além de encoding em 2 passagens para atingir um limite em MB (8 MB Discord, 16 MB WhatsApp, 25 MB e-mail ou valor livre).
-- Imagens em PNG (lossless via oxipng e opção Zopfli), PNG-8 quantizado, JPEG progressivo, WebP, AVIF (encoder ravif em Rust), QOI, TIFF, BMP e ICO, com redimensionamento Lanczos3, escala de cinza e remoção de metadados.
-- Áudios em Opus, MP3, AAC, FLAC, OGG Vorbis e WAV com ajuste de bitrate, canais e taxa de amostragem.
-- PDFs com modo sem perda (limpeza de objetos e recompressão de streams Flate) ou modos com recompressão JPEG das imagens internas e redução de resolução.
-- Documentos Office e EPUB (DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB) recomprimindo imagens internas e reempacotando o ZIP, além de minificação de SVG e JSON.
+- Vídeos em MP4, MKV, WebM, MOV, AVI e GIF com codecs H.264, H.265, AV1, VP9 ou cópia direta de fluxo (remux). Aceita NVENC, AMF, QSV e VAAPI quando disponíveis no FFmpeg do sistema, além de encoding em 2 passagens automático sempre que o limite máximo de tamanho é ativado e o arquivo final ultrapassa esse valor.
+- Imagens em PNG (lossless via oxipng e opção Zopfli), PNG-8 quantizado, JPEG progressivo, WebP, AVIF (encoder ravif em Rust), QOI, TIFF, BMP e ICO, com redimensionamento Lanczos3, escala de cinza e remoção de metadados. Com o limite de tamanho ativo, o motor reduz qualidade e dimensões automaticamente até caber no valor definido.
+- Áudios em Opus, MP3, AAC, FLAC, OGG Vorbis e WAV com ajuste de bitrate, canais e taxa de amostragem. Com o limite ativo, o bitrate é calculado pela duração do áudio e formatos sem perda passam para Opus quando necessário.
+- PDFs com modo sem perda (limpeza de objetos e recompressão de streams Flate) ou modos com recompressão JPEG das imagens internas e redução de resolução, com recompressão progressiva adicional quando o limite de tamanho está ativo.
+- Documentos Office e EPUB (DOCX, XLSX, PPTX, ODT, ODS, ODP, EPUB) recomprimindo imagens internas e reempacotando o ZIP, além de minificação de SVG e JSON, com redução progressiva das imagens internas para respeitar o limite de tamanho.
 - Arquivos em geral com Zstandard (.zst), 7-Zip (.7z), ZIP (Deflate, BZip2, Zstd ou Store), XZ (.xz), Brotli (.br), Gzip (.gz), BZip2 (.bz2) e variantes TAR, tanto em arquivo individual quanto em pacote único ou extração.
 
 No celular e em telas menores que 768 px, a interface muda para barra de navegação inferior (Fila, Modos, Histórico e Ajustes), chips horizontais de preset, barra de ação flutuante e modais no formato bottom sheet. O app também detecta automaticamente se está em português ou inglês na barra superior (PT/EN) e oferece tema claro e escuro.
@@ -102,10 +102,10 @@ Para compilar a partir do código-fonte:
 
 Você pode baixar diretamente a versão pronta na página de [Releases](https://github.com/Nadizin/XCompactor/releases):
 
-- Windows (instalador): `XCompactor_1.1.0_x64-setup.exe`
-- Windows (portátil): `XCompactor_1.1.0_x64-portable.exe`
-- Linux: `XCompactor_1.1.0_amd64.AppImage` (marque como executável com `chmod +x`)
-- Android: `XCompactor_1.1.0_android-universal.apk`
+- Windows (instalador): `XCompactor_1.2.0_x64-setup.exe`
+- Windows (portátil): `XCompactor_1.2.0_x64-portable.exe`
+- Linux: `XCompactor_1.2.0_amd64.AppImage` (marque como executável com `chmod +x`)
+- Android: `XCompactor_1.2.0_android-universal.apk`
 
 Para rodar em modo de desenvolvimento local:
 
@@ -133,8 +133,8 @@ npm run tauri build
 ## Uso
 
 1. Arraste vários arquivos para a janela ou clique em **Adicionar arquivos** (no desktop também há o botão **Pasta**).
-2. Escolha um dos presets na faixa superior: Sem perda, Visual intacto, Equilibrado, Alta, Agressivo, Tamanho alvo ou Manual.
-3. Ajuste os parâmetros por categoria no painel lateral (ou na aba **Modos** no mobile). Para mudar apenas um arquivo específico da fila, clique no ícone de sliders dentro do cartão dele.
+2. Escolha um dos presets na faixa superior: Sem perda, Visual intacto, Equilibrado, Alta, Agressivo ou Manual.
+3. Ajuste os parâmetros por categoria no painel lateral (ou na aba **Modos** no mobile). Para limitar o tamanho do arquivo, ative a caixa **Limite máximo de tamanho** nesse mesmo painel e informe o valor em MB ou escolha um dos atalhos rápidos. Para mudar apenas um arquivo específico da fila, clique no ícone de sliders dentro do cartão dele.
 4. Clique em **Compactar**. A opção de manter o arquivo original caso o resultado não fique menor vem ativada por padrão quando o formato de saída não muda.
 5. Ao terminar, use **Abrir pasta** direto no item concluído.
 

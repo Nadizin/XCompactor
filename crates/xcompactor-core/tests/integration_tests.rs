@@ -402,3 +402,183 @@ async fn test_video_audio_and_batch_if_ffmpeg_present() {
     assert_eq!(summary.total_files, 3);
     assert_eq!(summary.failed, 0);
 }
+
+#[tokio::test]
+async fn test_size_limit_image_pdf_and_audio() {
+    let dir = tempdir().unwrap();
+    let out_dir = dir.path().join("limited_out");
+    let limit_mb = 0.035;
+    let limit_bytes = (limit_mb * 1024.0 * 1024.0) as u64;
+
+    let img = dir.path().join("photo.png");
+    make_gradient_image(&img, 720, 540);
+    let pdf = dir.path().join("doc.pdf");
+    make_sample_pdf_with_image(&pdf);
+
+    let mut cfg = CompressionConfig::default();
+    cfg.preset = CompressionPreset::Custom;
+    cfg.keep_smaller_only = false;
+    cfg.size_limit_enabled = true;
+    cfg.max_size_mb = limit_mb;
+    cfg.output_dir = Some(out_dir.to_string_lossy().to_string());
+    cfg.image.format = ImageOutputFormat::Jpeg;
+    cfg.image.quality = 95;
+    cfg.image.resize_mode = ImageResizeMode::None;
+
+    let summary = run_batch(
+        vec![
+            BatchItemInput {
+                id: "img".into(),
+                path: img.to_string_lossy().into(),
+                override_config: None,
+            },
+            BatchItemInput {
+                id: "pdf".into(),
+                path: pdf.to_string_lossy().into(),
+                override_config: None,
+            },
+        ],
+        cfg,
+        BatchCancelHandle::new(),
+        Arc::new(NoopCallbacks),
+    )
+    .await;
+
+    assert_eq!(summary.total_files, 2);
+    assert_eq!(summary.failed, 0);
+    for result in &summary.results {
+        assert!(matches!(result.status, JobStatus::Done));
+        assert!(
+            result.compressed_size <= limit_bytes,
+            "{} exceeded size limit: {} > {}",
+            result.input_path,
+            result.compressed_size,
+            limit_bytes
+        );
+    }
+
+    // Audio in a lossless format should fall back to a lossy codec to respect the cap.
+    if detect_capabilities().ffmpeg_available {
+        let ffmpeg = find_ffmpeg().unwrap();
+        let wav = dir.path().join("tone.wav");
+        let status = std::process::Command::new(&ffmpeg)
+            .args([
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "sine=frequency=440:duration=6",
+            ])
+            .arg(&wav)
+            .status()
+            .unwrap();
+        assert!(status.success());
+
+        let mut audio_cfg = CompressionConfig::default();
+        audio_cfg.preset = CompressionPreset::Custom;
+        audio_cfg.keep_smaller_only = false;
+        audio_cfg.size_limit_enabled = true;
+        audio_cfg.max_size_mb = 0.08;
+        audio_cfg.audio.format = AudioOutputFormat::Wav;
+        let audio_out = dir.path().join("audio_out");
+        audio_cfg.output_dir = Some(audio_out.to_string_lossy().to_string());
+
+        let summary = run_batch(
+            vec![BatchItemInput {
+                id: "audio".into(),
+                path: wav.to_string_lossy().into(),
+                override_config: None,
+            }],
+            audio_cfg,
+            BatchCancelHandle::new(),
+            Arc::new(NoopCallbacks),
+        )
+        .await;
+        assert_eq!(summary.failed, 0);
+        let res = &summary.results[0];
+        assert!(matches!(res.status, JobStatus::Done));
+        assert!(res.output_path.as_deref().unwrap_or("").ends_with(".opus"));
+        assert!(
+            res.compressed_size <= (0.08 * 1024.0 * 1024.0) as u64,
+            "audio exceeded size limit: {}",
+            res.compressed_size
+        );
+    }
+}
+
+#[tokio::test]
+async fn test_size_limit_video_if_ffmpeg_present() {
+    if !detect_capabilities().ffmpeg_available {
+        return;
+    }
+    let ffmpeg = find_ffmpeg().unwrap();
+    let dir = tempdir().unwrap();
+    let vid = dir.path().join("input.mp4");
+    let status = std::process::Command::new(&ffmpeg)
+        .args([
+            "-y",
+            "-hide_banner",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=3:size=1280x720:rate=30",
+            "-f",
+            "lavfi",
+            "-i",
+            "sine=frequency=440:duration=3",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "ultrafast",
+            "-crf",
+            "18",
+            "-c:a",
+            "aac",
+            "-shortest",
+        ])
+        .arg(&vid)
+        .status()
+        .unwrap();
+    assert!(status.success());
+
+    let limit_mb = 0.5;
+    let limit_bytes = (limit_mb * 1024.0 * 1024.0) as u64;
+    let mut cfg = CompressionConfig::default();
+    cfg.preset = CompressionPreset::Custom;
+    cfg.keep_smaller_only = false;
+    cfg.size_limit_enabled = true;
+    cfg.max_size_mb = limit_mb;
+    cfg.video.codec = VideoCodec::H264;
+    cfg.video.rate_mode = VideoRateMode::Crf;
+    cfg.video.crf = 18;
+    cfg.video.speed_preset = VideoSpeedPreset::Ultrafast;
+    let out_dir = dir.path().join("video_out");
+    cfg.output_dir = Some(out_dir.to_string_lossy().to_string());
+
+    let summary = run_batch(
+        vec![BatchItemInput {
+            id: "vid".into(),
+            path: vid.to_string_lossy().into(),
+            override_config: None,
+        }],
+        cfg,
+        BatchCancelHandle::new(),
+        Arc::new(NoopCallbacks),
+    )
+    .await;
+    assert_eq!(summary.failed, 0);
+    let res = &summary.results[0];
+    assert!(matches!(res.status, JobStatus::Done));
+    assert!(
+        res.compressed_size <= limit_bytes,
+        "video exceeded size limit: {} > {}",
+        res.compressed_size,
+        limit_bytes
+    );
+    assert!(res.message.is_none(), "unexpected note: {:?}", res.message);
+}
