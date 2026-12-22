@@ -172,14 +172,37 @@ jobs:
       - name: Build pure Rust Android APK
         run: cargo apk build --release -p xcompactor-ui --lib
 
-      - name: Collect Android artifact
+      - name: Build Android activity dex and sign APK
         run: |
           VER=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
-          mkdir -p artifacts
+          mkdir -p artifacts build/java-classes build/dex
           RAW_APK=$(find target/release/apk -name "*.apk" | head -n 1)
           echo "Found APK: $RAW_APK"
           if [ -z "$RAW_APK" ]; then exit 1; fi
-          cp "$RAW_APK" "artifacts/XCompactor_${VER}_android-universal.apk"
+
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-35/android.jar"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          javac -encoding UTF-8 -source 8 -target 8 -classpath "$ANDROID_JAR" -d build/java-classes \
+            $(find crates/xcompactor-ui/android/java -name "*.java")
+          "$BUILD_TOOLS/d8" --release --min-api 23 --lib "$ANDROID_JAR" --output build/dex \
+            $(find build/java-classes -name "*.class")
+
+          cp "$RAW_APK" build/app-unsigned.apk
+          (
+            cd build
+            zip -q -d app-unsigned.apk 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.DSA' 'META-INF/*.EC' || true
+            cd dex
+            zip -q ../app-unsigned.apk classes.dex
+          )
+          "$BUILD_TOOLS/zipalign" -f -p 4 build/app-unsigned.apk build/app-aligned.apk
+          OUT_APK="artifacts/XCompactor_${VER}_android-universal.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$CARGO_APK_RELEASE_KEYSTORE" \
+            --ks-pass "pass:$CARGO_APK_RELEASE_KEYSTORE_PASSWORD" \
+            --out "$OUT_APK" \
+            build/app-aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          unzip -l "$OUT_APK" | grep -E "classes.dex|AndroidManifest.xml|res/mipmap" | head -n 20
           ls -lh artifacts/
 
       - name: Upload Android artifact

@@ -37,15 +37,23 @@ rfd = "0.15.4"
 [target.'cfg(target_os = "android")'.dependencies]
 winit = "0.30"
 android_logger = "0.14"
+jni = "0.21"
 
 [package.metadata.android]
 package = "com.nadizin.xcompactor"
 apk_name = "xcompactor"
 build_targets = ["armv7-linux-androideabi", "aarch64-linux-android"]
 strip = "strip"
+resources = "android/res"
 
 [package.metadata.android.application]
 label = "XCompactor"
+icon = "@mipmap/ic_launcher"
+theme = "@style/AppTheme"
+has_code = true
+
+[package.metadata.android.application.activity]
+name = "com.nadizin.xcompactor.XCompactorActivity"
 
 [package.metadata.android.sdk]
 min_sdk_version = 23

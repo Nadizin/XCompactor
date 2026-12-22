@@ -2,6 +2,8 @@ mod app;
 mod config_panel;
 mod i18n;
 mod icons;
+#[cfg(target_os = "android")]
+mod platform_android;
 mod theme;
 
 pub use app::XCompactorApp;
@@ -49,6 +51,7 @@ pub fn android_main(app: winit::platform::android::activity::AndroidApp) {
     android_logger::init_once(
         android_logger::Config::default().with_max_level(log::LevelFilter::Info),
     );
+    platform_android::set_app(app.clone());
     let options = eframe::NativeOptions {
         android_app: Some(app),
         ..base_options()

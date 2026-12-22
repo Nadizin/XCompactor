@@ -32,6 +32,8 @@ enum AppEvent {
     BatchDone,
     EntriesAdded(Vec<FileEntry>),
     CapsUpdated(SystemCapabilities),
+    #[cfg(target_os = "android")]
+    OutputExported(String, Option<String>),
 }
 
 fn placeholder_caps() -> SystemCapabilities {
@@ -130,6 +132,10 @@ fn preset_to_config(preset: CompressionPreset, current: &CompressionConfig) -> C
     base
 }
 
+fn inset_pts(v: f32) -> i8 {
+    v.round().clamp(0.0, 100.0) as i8
+}
+
 fn format_mb_number(mb: f64) -> String {
     if (mb - mb.round()).abs() < 0.005 {
         format!("{mb:.0}")
@@ -165,6 +171,7 @@ fn reveal_in_folder(path: &str) {
     #[cfg(target_os = "android")]
     {
         let _ = path;
+        crate::platform_android::open_downloads();
     }
 }
 
@@ -657,6 +664,18 @@ pub struct XCompactorApp {
     ffmpeg_input: String,
     undo_snapshot: Option<Vec<UiItem>>,
     undo_until: Option<Instant>,
+    safe_top: f32,
+    safe_bottom: f32,
+    safe_left: f32,
+    safe_right: f32,
+    #[cfg(target_os = "android")]
+    android_pick_pending: bool,
+    #[cfg(target_os = "android")]
+    android_light_bars: Option<bool>,
+    #[cfg(target_os = "android")]
+    android_last_poll: Instant,
+    #[cfg(target_os = "android")]
+    android_polled: bool,
 }
 
 impl XCompactorApp {
@@ -734,6 +753,60 @@ impl XCompactorApp {
             ffmpeg_input,
             undo_snapshot: None,
             undo_until: None,
+            safe_top: 0.0,
+            safe_bottom: 0.0,
+            safe_left: 0.0,
+            safe_right: 0.0,
+            #[cfg(target_os = "android")]
+            android_pick_pending: false,
+            #[cfg(target_os = "android")]
+            android_light_bars: None,
+            #[cfg(target_os = "android")]
+            android_last_poll: Instant::now(),
+            #[cfg(target_os = "android")]
+            android_polled: false,
+        }
+    }
+
+    fn poll_android(&mut self, ctx: &egui::Context) {
+        #[cfg(target_os = "android")]
+        {
+            let now = Instant::now();
+            let interval = if self.android_pick_pending {
+                Duration::from_millis(120)
+            } else {
+                Duration::from_millis(400)
+            };
+            if !self.android_polled || now.duration_since(self.android_last_poll) >= interval {
+                self.android_polled = true;
+                self.android_last_poll = now;
+                let ins = crate::platform_android::insets_dp();
+                self.safe_left = ins[0];
+                self.safe_top = ins[1];
+                self.safe_right = ins[2];
+                self.safe_bottom = ins[3];
+
+                let light_bars = !self.dark;
+                if self.android_light_bars != Some(light_bars) {
+                    self.android_light_bars = Some(light_bars);
+                    crate::platform_android::set_light_system_bars(light_bars);
+                }
+
+                if self.android_pick_pending {
+                    let paths = crate::platform_android::take_picked_files();
+                    if !paths.is_empty() {
+                        self.android_pick_pending = false;
+                        self.spawn_add_paths(paths);
+                    } else if !crate::platform_android::is_picker_active() {
+                        self.android_pick_pending = false;
+                    }
+                }
+            }
+            ctx.request_repaint_after(interval);
+        }
+        #[cfg(not(target_os = "android"))]
+        {
+            let _ = ctx;
         }
     }
 
@@ -772,6 +845,33 @@ impl XCompactorApp {
                         self.history.retain(|i| i.entry.id != h.entry.id);
                         self.history.insert(0, h);
                         self.history.truncate(100);
+                    }
+                    #[cfg(target_os = "android")]
+                    if matches!(result.status, JobStatus::Done) {
+                        if let Some(path) = result.output_path.clone() {
+                            let id = result.id.clone();
+                            let tx = self.tx.clone();
+                            std::thread::spawn(move || {
+                                let exported = Path::new(&path)
+                                    .file_name()
+                                    .and_then(|n| n.to_str())
+                                    .and_then(|name| {
+                                        crate::platform_android::export_to_downloads(&path, name)
+                                    });
+                                let _ = tx.send(AppEvent::OutputExported(id, exported));
+                            });
+                        }
+                    }
+                }
+                #[cfg(target_os = "android")]
+                AppEvent::OutputExported(id, exported) => {
+                    if let Some(path) = exported {
+                        if let Some(item) = self.queue.iter_mut().find(|i| i.entry.id == id) {
+                            item.output_path = Some(path.clone());
+                        }
+                        if let Some(item) = self.history.iter_mut().find(|i| i.entry.id == id) {
+                            item.output_path = Some(path);
+                        }
                     }
                 }
                 AppEvent::BatchDone => {
@@ -845,6 +945,13 @@ impl XCompactorApp {
         {
             if let Some(paths) = rfd::FileDialog::new().pick_files() {
                 self.spawn_add_paths(paths);
+            }
+        }
+        #[cfg(target_os = "android")]
+        {
+            if !self.android_pick_pending {
+                self.android_pick_pending = true;
+                crate::platform_android::pick_files();
             }
         }
     }
@@ -953,12 +1060,21 @@ impl XCompactorApp {
 
     fn draw_header(&mut self, ctx: &egui::Context, p: Palette) {
         let desktop = ctx.screen_rect().width() >= 1024.0;
+        let top_i = inset_pts(self.safe_top);
+        let left_i = inset_pts(self.safe_left);
+        let right_i = inset_pts(self.safe_right);
+        let side_base = if desktop { 24 } else { 16 };
         egui::TopBottomPanel::top("header")
-            .exact_height(52.0)
+            .exact_height(52.0 + top_i as f32)
             .frame(
                 egui::Frame::new()
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(if desktop { 24 } else { 16 }, 0)),
+                    .inner_margin(egui::Margin {
+                        left: (side_base + left_i).min(127),
+                        right: (side_base + right_i).min(127),
+                        top: top_i,
+                        bottom: 0,
+                    }),
             )
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
@@ -1061,12 +1177,20 @@ impl XCompactorApp {
         let width = ctx.screen_rect().width();
         let desktop = width >= 1024.0;
         let show_desc = width >= 1280.0;
+        let left_i = inset_pts(self.safe_left);
+        let right_i = inset_pts(self.safe_right);
+        let side_base = if desktop { 24 } else { 16 };
         egui::TopBottomPanel::top("preset_strip")
             .exact_height(60.0)
             .frame(
                 egui::Frame::new()
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::symmetric(if desktop { 24 } else { 16 }, 8)),
+                    .inner_margin(egui::Margin {
+                        left: (side_base + left_i).min(127),
+                        right: (side_base + right_i).min(127),
+                        top: 8,
+                        bottom: 8,
+                    }),
             )
             .show(ctx, |ui| {
                 let strip_rect = ui.available_rect_before_wrap();
@@ -1917,11 +2041,15 @@ impl XCompactorApp {
                                     );
                                     ui.add_space(12.0);
                                     ui.label(
-                                        RichText::new(tr(
-                                            self.lang,
-                                            "Solte arquivos aqui",
-                                            "Drop files here",
-                                        ))
+                                        RichText::new(if compact {
+                                            tr(
+                                                self.lang,
+                                                "Toque para adicionar arquivos",
+                                                "Tap to add files",
+                                            )
+                                        } else {
+                                            tr(self.lang, "Solte arquivos aqui", "Drop files here")
+                                        })
                                         .size(TEXT_MD)
                                         .family(crate::theme::semibold())
                                         .color(p.fg),
@@ -2296,12 +2424,20 @@ impl XCompactorApp {
     }
 
     fn draw_mobile_nav(&mut self, ctx: &egui::Context, p: Palette) {
+        let bottom_i = inset_pts(self.safe_bottom);
+        let left_i = inset_pts(self.safe_left);
+        let right_i = inset_pts(self.safe_right);
         egui::TopBottomPanel::bottom("mobile_nav")
-            .exact_height(60.0)
+            .exact_height(60.0 + bottom_i as f32)
             .frame(
                 egui::Frame::new()
                     .fill(p.surface)
-                    .inner_margin(egui::Margin::same(0)),
+                    .inner_margin(egui::Margin {
+                        left: left_i,
+                        right: right_i,
+                        top: 0,
+                        bottom: bottom_i,
+                    }),
             )
             .show(ctx, |ui| {
                 ui.columns(4, |cols| {
@@ -2537,6 +2673,7 @@ impl eframe::App for XCompactorApp {
         let p = apply_theme(ctx, self.dark, compact);
         self.handle_dropped_files(ctx);
         self.poll_events(ctx);
+        self.poll_android(ctx);
 
         if ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             if self.show_settings {
@@ -2550,6 +2687,14 @@ impl eframe::App for XCompactorApp {
         self.draw_header(ctx, p);
         self.draw_preset_strip(ctx, p);
 
+        let left_i = inset_pts(self.safe_left);
+        let right_i = inset_pts(self.safe_right);
+        let bottom_i = if desktop {
+            inset_pts(self.safe_bottom)
+        } else {
+            0
+        };
+
         if desktop {
             let side_width = if width >= 1280.0 { 384.0 } else { 360.0 };
             egui::SidePanel::right("config_side")
@@ -2558,7 +2703,12 @@ impl eframe::App for XCompactorApp {
                 .frame(
                     egui::Frame::new()
                         .fill(p.surface)
-                        .inner_margin(egui::Margin::same(0)),
+                        .inner_margin(egui::Margin {
+                            left: left_i,
+                            right: right_i,
+                            top: 0,
+                            bottom: bottom_i,
+                        }),
                 )
                 .show(ctx, |ui| {
                     ui.set_min_width(ui.available_width());
@@ -2569,11 +2719,12 @@ impl eframe::App for XCompactorApp {
         }
 
         egui::CentralPanel::default()
-            .frame(
-                egui::Frame::new()
-                    .fill(p.bg)
-                    .inner_margin(egui::Margin::same(0)),
-            )
+            .frame(egui::Frame::new().fill(p.bg).inner_margin(egui::Margin {
+                left: left_i,
+                right: right_i,
+                top: 0,
+                bottom: bottom_i,
+            }))
             .show(ctx, |ui| {
                 if desktop || self.mobile_tab == MobileTab::Queue {
                     self.draw_queue_workbench(ui, p);
