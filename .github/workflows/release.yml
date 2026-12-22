@@ -31,7 +31,7 @@ jobs:
       - name: Collect Windows artifacts
         shell: pwsh
         run: |
-          $ver = (Select-String -Path Cargo.toml -Pattern '^version = "([^"]+)"' | Select-Object -First 1).Matches[1]
+          $ver = ([regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "([^"]+)"').Groups[1].Value)
           New-Item -ItemType Directory -Force -Path artifacts | Out-Null
           $exe = Get-Item "target/release/xcompactor.exe"
           Copy-Item $exe.FullName "artifacts/XCompactor_${ver}_x64-portable.exe"
