@@ -199,6 +199,7 @@ jobs:
           "$BUILD_TOOLS/apksigner" sign \
             --ks "$CARGO_APK_RELEASE_KEYSTORE" \
             --ks-pass "pass:$CARGO_APK_RELEASE_KEYSTORE_PASSWORD" \
+            --v4-signing-enabled false \
             --out "$OUT_APK" \
             build/app-aligned.apk
           "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
