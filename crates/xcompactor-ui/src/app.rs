@@ -2282,10 +2282,15 @@ impl XCompactorApp {
             .open(&mut open)
             .collapsible(false)
             .resizable(false)
-            .default_width(430.0)
+            .fixed_size([440.0, 420.0])
             .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ctx, |ui| {
-                self.draw_settings(ui, p);
+                ui.set_width(ui.available_width());
+                egui::ScrollArea::vertical()
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        self.draw_settings(ui, p);
+                    });
             });
         self.show_settings = open;
     }
