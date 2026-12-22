@@ -1,6 +1,7 @@
 mod app;
 mod config_panel;
 mod i18n;
+mod icons;
 mod theme;
 
 pub use app::XCompactorApp;
