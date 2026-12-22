@@ -1,0 +1,19 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/xcompactor-core",
+    "src-tauri",
+]
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+authors = ["Nadizin"]
+license = "MIT"
+repository = "https://github.com/Nadizin/XCompactor"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
